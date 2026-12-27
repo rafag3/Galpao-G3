@@ -137,6 +137,7 @@ export class CombatantViews {
       scene,
       (id) => this.makeFlash(id),
       (id, parent) => this.makeBlob(id, parent),
+      relief,
     );
   }
 

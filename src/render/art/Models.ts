@@ -16,7 +16,8 @@ import '@babylonjs/loaders/glTF/2.0';
 /** Tons por nome de material (cores do glTF são substituídas). */
 export type Recolor = Record<string, string>;
 
-export async function loadModel(scene: Scene, url: string, recolor: Recolor = {}, emissive = 0.04): Promise<AssetContainer> {
+/** @param bump copia o normal map do glTF (desligado no modo Leve) */
+export async function loadModel(scene: Scene, url: string, recolor: Recolor = {}, emissive = 0.04, bump = false): Promise<AssetContainer> {
   const c = await LoadAssetContainerAsync(url, scene);
   const converted = new Map<string, StandardMaterial>();
   for (const mesh of c.meshes) {
@@ -27,7 +28,16 @@ export async function loadModel(scene: Scene, url: string, recolor: Recolor = {}
       m = new StandardMaterial(src.name, scene);
       const hex = recolor[src.name.toLowerCase()];
       m.diffuseColor = hex ? Color3.FromHexString(hex) : src.albedoColor.toGammaSpace();
-      if (src.albedoTexture) m.diffuseTexture = src.albedoTexture;
+      if (src.albedoTexture) {
+        m.diffuseTexture = src.albedoTexture;
+        // Com textura, a cor base é branca: a luz própria fica num cinza baixo
+        if (!hex) m.diffuseColor = Color3.White();
+      }
+      if (bump && src.bumpTexture) {
+        m.bumpTexture = src.bumpTexture;
+        m.invertNormalMapX = src.invertNormalMapX;
+        m.invertNormalMapY = src.invertNormalMapY;
+      }
       const metal = src.metallic ?? 0;
       const rough = src.roughness ?? 1;
       const spec = metal > 0.5 ? 0.35 : 0.08 * (1 - rough) + 0.03;

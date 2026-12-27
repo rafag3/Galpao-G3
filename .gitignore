@@ -4,3 +4,5 @@ dist/
 .DS_Store
 .vercel
 e2e/out/
+tools/operators/out/
+tools/operators/__pycache__/

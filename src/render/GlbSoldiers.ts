@@ -1,20 +1,20 @@
-// Soldados animados a partir de .glb (Quaternius Toon Shooter Game Kit, CC0;
-// ver public/models/LICENSES.md). TR e CT recoloridos nas cores do HUD.
+// Operadores animados a partir de .glb (ver public/models/LICENSES.md).
+// Corpo humano e animações CC0 do Quaternius (Universal Base Characters e
+// Universal Animation Library); roupa, equipamento e pegada do fuzil feitos
+// para o Galpão G3 por `tools/build_operator.py`.
 //
-// Animações do pacote, escolhidas pelo estado do combatente:
-//   morto → Death (uma vez) · agachado → Duck · andando → Walk(_Shoot)
-//   correndo → Run_Gun / Run_Shoot · parado → Idle_Shoot (quase parado = pose de mira)
-// "_Shoot" vale por 0,4 s depois de cada tiro. Troca de animação com mistura
-// de 0,15 s (só duas animações ativas por soldado).
+// Animações (todas com o fuzil na mão), escolhidas pelo estado do combatente:
+//   morto → Death (uma vez) · agachado → CrouchIdle / CrouchWalk
+//   andando devagar → Walk · andando → Run · correndo → Sprint · parado → Idle
+// Para trás, o mesmo clipe roda ao contrário. Troca com mistura de 0,15 s.
 //
-// O pacote é cartoon, de cabeça grande: a cabeça é reduzida para o desenho
-// bater com a linha de headshot da cápsula de colisão.
+// Por código, depois das animações: o tronco inclina com a mira (pitch) e
+// recua um pouco a cada tiro.
 
 import type { AssetContainer } from '@babylonjs/core/assetContainer';
 import type { AnimationGroup } from '@babylonjs/core/Animations/animationGroup';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
-import { Vector3 } from '@babylonjs/core/Maths/math.vector';
-import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
+import { Matrix, Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector';
 import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
@@ -26,16 +26,22 @@ import type { EntityId } from '../sim/events';
 import { approach, type Vec3 } from '../sim/math';
 import { loadModel } from './art/Models';
 
-const MODELS: Record<Team, { url: string; bodyHeight: number; recolor: Record<string, string> }> = {
-  // TR: o vermelho do pacote vira o laranja-terra do HUD
-  attack: { url: 'models/soldier_t.glb', bodyHeight: 2.1358, recolor: { enemy_red: '#a8582a' } },
-  // CT: o verde vira azul-marinho; a calça amarela, cinza-azulado
-  defense: { url: 'models/soldier_ct.glb', bodyHeight: 2.2699, recolor: { character_main: '#2c4f86', pants: '#3b4452' } },
+const MODELS: Record<Team, { url: string }> = {
+  attack: { url: 'models/operator_tr.glb' },
+  defense: { url: 'models/operator_ct.glb' },
 };
-const HEAD_SCALE = 0.78;
+/** Altura do corpo no arquivo (sem capacete), para escalar até a cápsula da simulação. */
+const MODEL_HEIGHT = 1.82;
 const BLEND_SECONDS = 0.15;
-const SHOOT_POSE_SECONDS = 0.4;
-const HIDDEN_GUNS = ['Pistol', 'SMG', 'Sniper'];
+/** Velocidade natural de cada clipe (m/s), para a passada acompanhar o deslocamento. */
+const CLIP_SPEED = { Walk: 1.4, Run: 3.3, Sprint: 5.6, CrouchWalk: 1.1 } as const;
+/** Parcela do pitch da mira em cada osso do tronco. */
+const PITCH_SHARE: [string, number][] = [
+  ['spine_02', 0.35],
+  ['spine_03', 0.45],
+];
+const MAX_PITCH = 1.0;
+const RECOIL_KICK = 0.07;
 
 interface Soldier {
   team: Team;
@@ -45,40 +51,47 @@ interface Soldier {
   currentName: string;
   previous: AnimationGroup | null;
   blend: number;
-  head: TransformNode | null;
-  /** Escala que nós escrevemos na cabeça no último quadro (ver `shrinkHeads`). */
-  headWritten: Vector3 | null;
-  gun: AbstractMesh | null;
-  gunTip: Vector3;
+  spine: { node: TransformNode; share: number }[];
+  muzzle: TransformNode | null;
   materials: StandardMaterial[];
   baseEmissive: Color3[];
   skeletons: Skeleton[];
   flash: Mesh;
   lastFeet: Vector3 | null;
   speed: number;
+  /** Componente da velocidade na direção em que o soldado olha (negativa = andando de costas). */
+  forward: number;
+  pitch: number;
+  alive: boolean;
+  recoil: number;
   hitFlash: number;
-  muzzle: number;
-  lastShot: number;
+  muzzleTime: number;
 }
+
+const tmpRight = new Vector3();
+const tmpInv = new Matrix();
+const tmpRot = new Matrix();
+const tmpW = new Matrix();
+const tmpM = new Matrix();
 
 export class GlbSoldiers {
   private readonly containers = new Map<Team, AssetContainer>();
   private readonly soldiers = new Map<EntityId, Soldier>();
-  private time = 0;
 
+  /** @param relief normal map no corpo (desligado no modo Leve) */
   constructor(
     private readonly scene: Scene,
     private readonly makeFlash: (id: EntityId) => Mesh,
     private readonly makeBlob: (id: EntityId, parent: TransformNode) => void,
+    private readonly relief = true,
   ) {
-    scene.onAfterAnimationsObservable.add(() => this.shrinkHeads());
+    scene.onAfterAnimationsObservable.add(() => this.bendSpines());
   }
 
   /** Carrega os dois modelos; rejeita se algum faltar (quem chama mantém os soldados de código). */
   async load(): Promise<void> {
     for (const team of ['attack', 'defense'] as const) {
-      const m = MODELS[team];
-      const c = await loadModel(this.scene, m.url, m.recolor, 0.06);
+      const c = await loadModel(this.scene, MODELS[team].url, {}, 0.05, this.relief);
       this.containers.set(team, c);
     }
   }
@@ -95,31 +108,25 @@ export class GlbSoldiers {
     const root = new TransformNode(`glb-${c.id}`, this.scene);
     const body = new TransformNode(`glb-body-${c.id}`, this.scene);
     body.parent = root;
-    body.scaling.setAll(BODY.standHeight / MODELS[c.team].bodyHeight);
+    body.scaling.setAll(BODY.standHeight / MODEL_HEIGHT);
     for (const r of inst.rootNodes) r.parent = body;
     this.makeBlob(c.id, root);
 
-    // Armas do pacote: só o fuzil fica visível. Nós com várias partes viram
-    // "Nome" (nó) + "Nome_primitiveN" (malhas): casa pelo nome base.
-    const baseName = (n: string) => n.slice(prefix.length).replace(/_primitive\d+$/, '');
-    let gun: AbstractMesh | null = null;
-    for (const n of root.getDescendants(false)) {
-      const name = baseName(n.name);
-      if (HIDDEN_GUNS.includes(name)) n.setEnabled(false);
-      if (name === 'AK' && !gun && 'getTotalVertices' in n && (n as AbstractMesh).getTotalVertices() > 0) gun = n as AbstractMesh;
-    }
     const meshes = root.getChildMeshes(false);
-    for (const m of meshes) m.isPickable = false;
-    // Ponta do cano: o fuzil do pacote corre ao longo do X local
-    let gunTip = Vector3.Zero();
-    if (gun) {
-      const bb = gun.getBoundingInfo().boundingBox;
-      gunTip = new Vector3(bb.maximum.x, bb.center.y, bb.center.z);
+    for (const m of meshes) {
+      m.isPickable = false;
+      // Os soldados mudam de pose todo quadro; a caixa da pose de repouso não serve para recorte
+      m.alwaysSelectAsActiveMesh = true;
     }
+    const nodes = root.getDescendants(false);
+    const byName = (n: string) => nodes.find((d) => d.name === prefix + n) as TransformNode | undefined;
+    const skeleton = inst.skeletons[0];
+    const boneNode = (n: string) => skeleton?.bones.find((b) => b.name === n)?.getTransformNode() ?? null;
+    const spine = PITCH_SHARE.map(([n, share]) => ({ node: boneNode(n), share })).filter(
+      (s): s is { node: TransformNode; share: number } => !!s.node,
+    );
 
     const materials = [...new Set(meshes.map((m) => m.material).filter((m): m is StandardMaterial => !!m && 'emissiveColor' in m))];
-    const head = inst.skeletons[0]?.bones.find((b) => b.name === 'Head')?.getTransformNode() ?? null;
-
     const groups = new Map<string, AnimationGroup>();
     for (const g of inst.animationGroups) {
       g.stop();
@@ -134,19 +141,20 @@ export class GlbSoldiers {
       currentName: '',
       previous: null,
       blend: 1,
-      head,
-      headWritten: null,
-      gun,
-      gunTip,
+      spine,
+      muzzle: byName('muzzle') ?? null,
       materials,
       baseEmissive: materials.map((m) => m.emissiveColor.clone()),
       skeletons: inst.skeletons,
       flash: this.makeFlash(c.id),
       lastFeet: null,
       speed: 0,
+      forward: 0,
+      pitch: 0,
+      alive: true,
+      recoil: 0,
       hitFlash: 0,
-      muzzle: 0,
-      lastShot: -99,
+      muzzleTime: 0,
     };
     this.soldiers.set(c.id, s);
     return s;
@@ -163,8 +171,8 @@ export class GlbSoldiers {
   onShot(id: EntityId): void {
     const s = this.soldiers.get(id);
     if (!s) return;
-    s.muzzle = 0.06;
-    s.lastShot = this.time;
+    s.muzzleTime = 0.06;
+    s.recoil = Math.min(1.5, s.recoil + 1);
   }
 
   onHit(id: EntityId): void {
@@ -173,7 +181,6 @@ export class GlbSoldiers {
   }
 
   update(dt: number, list: readonly CombatantView[], feetOf: (id: EntityId) => Vec3): void {
-    this.time += dt;
     for (const c of list) {
       let s = this.soldiers.get(c.id);
       // Trocou de lado (intervalo): outro modelo
@@ -188,44 +195,57 @@ export class GlbSoldiers {
       s.root.position.set(f.x, f.y, f.z);
       s.root.rotation.y = c.yaw;
       if (s.lastFeet && dt > 0) {
-        const d = Math.hypot(f.x - s.lastFeet.x, f.z - s.lastFeet.z);
-        s.speed = approach(s.speed, c.alive && d < 2 ? d / dt : 0, dt * 30);
+        const dx = f.x - s.lastFeet.x;
+        const dz = f.z - s.lastFeet.z;
+        const d = Math.hypot(dx, dz);
+        const ok = c.alive && d < 2;
+        s.speed = approach(s.speed, ok ? d / dt : 0, dt * 30);
+        // Frente do soldado: +Z girado pelo yaw
+        const fwd = ok ? (dx * Math.sin(c.yaw) + dz * Math.cos(c.yaw)) / dt : 0;
+        s.forward = approach(s.forward, fwd, dt * 30);
       }
       (s.lastFeet ??= new Vector3()).set(f.x, f.y, f.z);
+      s.pitch = c.pitch;
+      s.alive = c.alive;
 
       this.animate(s, c, dt);
 
+      s.recoil = Math.max(0, s.recoil - dt * 9);
       s.hitFlash = Math.max(0, s.hitFlash - dt * 8);
       s.materials.forEach((m, i) => {
         const b = s.baseEmissive[i];
         m.emissiveColor.set(b.r + s.hitFlash, b.g + s.hitFlash * 0.4, b.b + s.hitFlash * 0.4);
       });
 
-      s.muzzle -= dt;
-      const showFlash = c.alive && s.muzzle > 0 && !!s.gun;
+      s.muzzleTime -= dt;
+      const showFlash = c.alive && s.muzzleTime > 0 && !!s.muzzle;
       s.flash.isVisible = showFlash;
-      if (showFlash) Vector3.TransformCoordinatesToRef(s.gunTip, s.gun!.getWorldMatrix(), s.flash.position);
+      if (showFlash) s.flash.position.copyFrom(s.muzzle!.getAbsolutePosition());
     }
   }
 
   private animate(s: Soldier, c: CombatantView, dt: number): void {
-    const shooting = this.time - s.lastShot < SHOOT_POSE_SECONDS;
     let want: string;
-    let speedRatio = 1;
+    let ratio = 1;
+    const backwards = s.forward < -0.3 && s.forward < -0.5 * s.speed;
+    const pace = (clip: keyof typeof CLIP_SPEED, min: number, max: number) =>
+      Math.min(max, Math.max(min, s.speed / CLIP_SPEED[clip])) * (backwards ? -1 : 1);
     if (!c.alive) want = 'Death';
-    else if (c.crouching) want = 'Duck';
-    else if (s.speed > 3.6) {
-      want = shooting ? 'Run_Shoot' : 'Run_Gun';
-      speedRatio = Math.min(1.4, Math.max(0.7, s.speed / 5));
+    else if (c.crouching) {
+      if (s.speed > 0.3) {
+        want = 'CrouchWalk';
+        ratio = pace('CrouchWalk', 0.6, 2);
+      } else want = 'CrouchIdle';
+    } else if (s.speed > 5.2) {
+      want = 'Sprint';
+      ratio = pace('Sprint', 0.8, 1.3);
+    } else if (s.speed > 2.0) {
+      want = 'Run';
+      ratio = pace('Run', 0.7, 1.5);
     } else if (s.speed > 0.3) {
-      want = shooting ? 'Walk_Shoot' : 'Walk';
-      speedRatio = Math.min(1.5, Math.max(0.6, s.speed / 2.2));
-    } else {
-      // Parado: postura de mira (o "Idle" do pacote abaixa a arma). Sem tiro,
-      // a animação de disparo roda quase parada e vira só a pose.
-      want = 'Idle_Shoot';
-      speedRatio = shooting ? 1 : 0.02;
-    }
+      want = 'Walk';
+      ratio = pace('Walk', 0.6, 1.6);
+    } else want = 'Idle';
 
     if (want !== s.currentName) {
       const next = s.groups.get(want);
@@ -241,7 +261,7 @@ export class GlbSoldiers {
         s.blend = instant ? 1 : 0;
       }
     }
-    if (s.current) s.current.speedRatio = speedRatio;
+    if (s.current) s.current.speedRatio = ratio;
 
     if (s.blend < 1) {
       s.blend = Math.min(1, s.blend + dt / BLEND_SECONDS);
@@ -255,16 +275,34 @@ export class GlbSoldiers {
   }
 
   /**
-   * Reduz a cabeça depois que as animações escrevem a escala dos ossos. Se a
-   * animação não reescreveu neste quadro (morte terminada), não reduz de novo.
+   * Inclina o tronco com a mira e aplica o recuo, depois que as animações
+   * escrevem a pose. A rotação é pedida no mundo (em torno do eixo "direita"
+   * do soldado) e convertida para o espaço do pai de cada osso; o glTF chega
+   * com um nó espelhado no topo, por isso a conversão por matriz.
    */
-  private shrinkHeads(): void {
+  private bendSpines(): void {
     for (const s of this.soldiers.values()) {
-      const h = s.head;
-      if (!h) continue;
-      if (s.headWritten && h.scaling.equalsWithEpsilon(s.headWritten, 1e-6)) continue;
-      h.scaling.scaleInPlace(HEAD_SCALE);
-      s.headWritten = h.scaling.clone();
+      if (!s.alive || !s.spine.length) continue;
+      const pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, s.pitch)) - s.recoil * RECOIL_KICK;
+      if (Math.abs(pitch) < 1e-3) continue;
+      s.root.computeWorldMatrix(true);
+      Vector3.TransformNormalToRef(Vector3.RightReadOnly, s.root.getWorldMatrix(), tmpRight);
+      tmpRight.normalize();
+      for (const { node, share } of s.spine) {
+        const parent = node.parent as TransformNode | null;
+        if (!parent || !node.rotationQuaternion) continue;
+        const P = parent.computeWorldMatrix(true);
+        P.getRotationMatrixToRef(tmpRot);
+        tmpRot.invertToRef(tmpInv);
+        // O espelho do glTF inverte o sentido: pitch positivo (olhando para baixo) abaixa o cano
+        Matrix.RotationAxisToRef(tmpRight, -pitch * share, tmpW);
+        // M = P · W · P⁻¹ (só rotação), local novo = local · M
+        tmpRot.multiplyToRef(tmpW, tmpM);
+        tmpM.multiplyToRef(tmpInv, tmpM);
+        Matrix.FromQuaternionToRef(node.rotationQuaternion, tmpW);
+        tmpW.multiplyToRef(tmpM, tmpW);
+        Quaternion.FromRotationMatrixToRef(tmpW, node.rotationQuaternion);
+      }
     }
   }
 }
