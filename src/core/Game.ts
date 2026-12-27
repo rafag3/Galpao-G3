@@ -45,6 +45,8 @@ export class Game {
   private allyTags?: AllyTags;
   /** Inimigos avistados pelo time (radar); recalculado algumas vezes por segundo. */
   private spotted = new Set<EntityId>();
+  /** Inimigos que o próprio jogador está vendo (marca vermelha na tela). */
+  private seen = new Set<EntityId>();
   private spotTimer = 0;
   private instrumentation?: SceneInstrumentation;
   private running = false;
@@ -227,18 +229,26 @@ export class Game {
     this.killFeed?.add(k ? { name: displayName(k.id), team: k.team } : null, { name: displayName(v.id), team: v.team }, head, mine);
   }
 
-  /** Nome e vida sobre os aliados vivos (projetados da posição 3D da cabeça). */
+  /**
+   * Marcas sobre a cabeça (projetadas da posição 3D): aliados em azul com nome
+   * e vida; inimigos em vermelho só enquanto o próprio jogador os vê.
+   */
   private updateAllyTags(feetOf: (id: EntityId) => Vec3): void {
     if (!this.allyTags) return;
     const human = this.sim.human;
-    const allies = this.sim.bots.map((b) => b.combatant).filter((c) => c.alive && c.team === human.team);
-    this.allyTags.update(
-      allies.map((c) => {
-        const f = feetOf(c.id);
-        const head = { x: f.x, y: f.y + (c.controller.state.crouching ? 1.45 : 2.05), z: f.z };
-        return { id: c.id, name: displayName(c.id), health: c.health, screen: this.renderer.project(head) };
-      }),
-    );
+    const live = this.sim.bots.map((b) => b.combatant).filter((c) => c.alive);
+    const headOf = (c: (typeof live)[number]) => {
+      const f = feetOf(c.id);
+      return { x: f.x, y: f.y + (c.controller.state.crouching ? 1.45 : 2.05), z: f.z };
+    };
+    this.allyTags.update([
+      ...live
+        .filter((c) => c.team === human.team)
+        .map((c) => ({ id: c.id, kind: 'ally' as const, name: displayName(c.id), health: c.health, screen: this.renderer.project(headOf(c)) })),
+      ...live
+        .filter((c) => c.team !== human.team && human.alive && this.seen.has(c.id))
+        .map((c) => ({ id: c.id, kind: 'enemy' as const, name: '', health: c.health, screen: this.renderer.project(headOf(c)) })),
+    ]);
   }
 
   private updateMinimap(dt: number, feetOf: (id: EntityId) => Vec3): void {
@@ -250,6 +260,7 @@ export class Game {
     if (this.spotTimer <= 0) {
       this.spotTimer = 0.15;
       this.spotted = this.sim.spottedBy(team);
+      this.seen = this.sim.seenByHuman();
     }
     const others = this.sim.bots.map((b) => b.combatant).filter((c) => c.alive);
     const me = feetOf(human.id);

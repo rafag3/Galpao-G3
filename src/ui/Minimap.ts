@@ -190,8 +190,8 @@ export class Minimap {
       }
     }
 
-    const mine = f.team === 'attack' ? COLOR.attack : COLOR.defense;
-    for (const a of f.allies) circle(...toRadar(a.x, a.z, true), 4, mine);
+    // Aliados sempre em azul e inimigos em vermelho, nos dois lados
+    for (const a of f.allies) circle(...toRadar(a.x, a.z, true), 4, COLOR.defense);
     for (const e of f.enemies) circle(...toRadar(e.x, e.z, true), 4.5, COLOR.enemy);
 
     // Jogador: seta branca no centro apontando para cima (frente)

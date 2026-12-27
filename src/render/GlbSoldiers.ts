@@ -16,6 +16,8 @@ import type { AnimationGroup } from '@babylonjs/core/Animations/animationGroup';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
 import { Matrix, Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector';
 import type { Mesh } from '@babylonjs/core/Meshes/mesh';
+import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
+import { FresnelParameters } from '@babylonjs/core/Materials/fresnelParameters';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import type { Scene } from '@babylonjs/core/scene';
@@ -68,6 +70,32 @@ interface Soldier {
   muzzleTime: number;
 }
 
+/**
+ * Brilho por tipo de superfície (o glTF chega convertido para StandardMaterial):
+ * pele com reflexo suave, equipamento de náilon/polímero um pouco mais
+ * brilhante, olhos úmidos. Uma borda de luz (fresnel) destaca a silhueta
+ * contra o cenário, como a luz de recorte dos jogos.
+ */
+function tuneMaterial(m: StandardMaterial): void {
+  const n = m.name.toLowerCase();
+  const set = (s: number, p: number) => {
+    m.specularColor.set(s, s, s);
+    m.specularPower = p;
+  };
+  if (n.includes('body')) set(0.16, 18);
+  else if (n.includes('gear')) set(0.22, 36);
+  else if (n.includes('eye')) set(0.7, 96);
+  else set(0.08, 16);
+  if (n.includes('body') || n.includes('gear')) {
+    const rim = new FresnelParameters();
+    rim.bias = 0.05;
+    rim.power = 3.5;
+    rim.leftColor = new Color3(0.3, 0.31, 0.34);
+    rim.rightColor = Color3.Black();
+    m.emissiveFresnelParameters = rim;
+  }
+}
+
 const tmpRight = new Vector3();
 const tmpInv = new Matrix();
 const tmpRot = new Matrix();
@@ -84,6 +112,7 @@ export class GlbSoldiers {
     private readonly makeFlash: (id: EntityId) => Mesh,
     private readonly makeBlob: (id: EntityId, parent: TransformNode) => void,
     private readonly relief = true,
+    private readonly shadowCaster?: (m: AbstractMesh) => void,
   ) {
     scene.onAfterAnimationsObservable.add(() => this.bendSpines());
   }
@@ -117,6 +146,7 @@ export class GlbSoldiers {
       m.isPickable = false;
       // Os soldados mudam de pose todo quadro; a caixa da pose de repouso não serve para recorte
       m.alwaysSelectAsActiveMesh = true;
+      if (m.getTotalVertices() > 400) this.shadowCaster?.(m);
     }
     const nodes = root.getDescendants(false);
     const byName = (n: string) => nodes.find((d) => d.name === prefix + n) as TransformNode | undefined;
@@ -127,6 +157,7 @@ export class GlbSoldiers {
     );
 
     const materials = [...new Set(meshes.map((m) => m.material).filter((m): m is StandardMaterial => !!m && 'emissiveColor' in m))];
+    for (const m of materials) tuneMaterial(m);
     const groups = new Map<string, AnimationGroup>();
     for (const g of inst.animationGroups) {
       g.stop();

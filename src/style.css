@@ -638,6 +638,18 @@ body.menu-open :is(.minimap, .hud-gear, .kill-feed, .ally-tags, .round-board, .b
 }
 .ally-tag[hidden] { display: none; }
 .ally-tag .at-hp { color: #9be37a; font-size: 10px; }
+.ally-tag .at-name { color: #8fbcff; }
+/* Seta sob o nome: azul para aliado, vermelha para inimigo visível */
+.ally-tag .at-mark {
+  width: 0;
+  height: 0;
+  margin-top: 2px;
+  border-left: 6px solid transparent;
+  border-right: 6px solid transparent;
+  border-top: 8px solid #3d8bff;
+  filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.8));
+}
+.ally-tag.enemy .at-mark { border-top-color: #ff3b3b; border-left-width: 7px; border-right-width: 7px; border-top-width: 9px; }
 
 @media (max-height: 360px) {
   .minimap { width: 112px; height: 112px; }

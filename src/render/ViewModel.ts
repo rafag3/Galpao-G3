@@ -42,12 +42,12 @@ const LEFT_HAND_POS = new Vector3(-0.005, -0.045, 0.3);
  */
 const GLB_ORIGIN = new Vector3(0, -0.043, -0.09);
 /** Mão esquerda sob o guarda-mão dos modelos .glb (guarda-mão 15 cm acima da empunhadura). */
-const GLB_LEFT_HAND = new Vector3(-0.002, 0.1, 0.27);
+const GLB_LEFT_HAND = new Vector3(-0.002, 0.085, 0.27);
 /**
  * Posição da arma .glb em relação à câmera: mais baixa e mais longe que o
  * fuzil de código, porque o modelo tem o cano bem acima da empunhadura.
  */
-const GLB_BASE = new Vector3(0.15, -0.27, 0.5);
+const GLB_BASE = new Vector3(0.15, -0.235, 0.5);
 const MUZZLE_Z = 0.66;
 
 const smooth = (a: number, b: number, t: number) => {
@@ -219,17 +219,17 @@ export class ViewModel {
   // ------------------------------------------------------------ construção
 
   /**
-   * Carrega AK (TR) e M4 (CT) do Tiny Strike. Se falhar (sem rede, arquivo
+   * Carrega os fuzis em primeira pessoa (Quaternius Ultimate Guns, CC0: AK para o TR, AR para o CT; ver tools/operators/build_viewmodel.py). Se falhar (sem rede, arquivo
    * ausente), fica o fuzil feito por código: o jogo não depende dos arquivos.
    */
   async loadModels(): Promise<void> {
     const files: [Team, string][] = [
-      ['attack', 'models/ak47.glb'],
-      ['defense', 'models/m4a1.glb'],
+      ['attack', 'models/vm_ak.glb'],
+      ['defense', 'models/vm_ar.glb'],
     ];
     try {
       for (const [team, url] of files) {
-        const c = await loadModel(this.scene, url, {}, 0.1);
+        const c = await loadModel(this.scene, url, {}, 0.06, true);
         const slot = new TransformNode(`vm-glb-${team}`, this.scene);
         slot.parent = this.gun;
         slot.position.copyFrom(GLB_ORIGIN);
@@ -247,7 +247,7 @@ export class ViewModel {
       this.leftBase = GLB_LEFT_HAND.clone();
       this.base = GLB_BASE.clone();
       // Janela de ejeção dos modelos: lado direito da culatra, na altura do cano
-      this.shellOrigin = GLB_ORIGIN.add(new Vector3(0.035, 0.16, 0.06));
+      this.shellOrigin = GLB_ORIGIN.add(new Vector3(0.035, 0.13, 0.06));
       this.leftHand.position.copyFrom(this.leftBase);
       this.applyTeamGun();
     } catch (err) {

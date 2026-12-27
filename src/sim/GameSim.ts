@@ -280,20 +280,30 @@ export class GameSim {
       const seen = b.combatant.alive && b.combatant.team === team ? b.brain.seenTarget : null;
       if (seen) out.add(seen);
     }
+    if (this.human.team === team) for (const id of this.seenByHuman(out)) out.add(id);
+    return out;
+  }
+
+  /**
+   * Inimigos que o humano está vendo agora: no campo de visão da câmera e
+   * sem parede no caminho (marcação na tela não pode atravessar paredes).
+   * `skip`: já conhecidos, não precisam de raycast.
+   */
+  seenByHuman(skip?: ReadonlySet<EntityId>): Set<EntityId> {
+    const out = new Set<EntityId>();
     const h = this.human;
-    if (h.alive && h.team === team) {
-      const eye = h.controller.eyePosition();
-      for (const e of this.combatants()) {
-        if (!e.alive || e.team === team || out.has(e.id)) continue;
-        const f = e.controller.state.feet;
-        const dx = f.x - eye.x;
-        const dz = f.z - eye.z;
-        if (Math.hypot(dx, dz) > SPOT.maxDistance) continue;
-        let off = Math.atan2(dx, dz) - h.controller.state.yaw;
-        off = Math.atan2(Math.sin(off), Math.cos(off));
-        if (Math.abs(off) > SPOT.halfFov) continue;
-        if (sightPoint(this.physics, this.hits, h, e)) out.add(e.id);
-      }
+    if (!h.alive) return out;
+    const eye = h.controller.eyePosition();
+    for (const e of this.combatants()) {
+      if (!e.alive || e.team === h.team || skip?.has(e.id)) continue;
+      const f = e.controller.state.feet;
+      const dx = f.x - eye.x;
+      const dz = f.z - eye.z;
+      if (Math.hypot(dx, dz) > SPOT.maxDistance) continue;
+      let off = Math.atan2(dx, dz) - h.controller.state.yaw;
+      off = Math.atan2(Math.sin(off), Math.cos(off));
+      if (Math.abs(off) > SPOT.halfFov) continue;
+      if (sightPoint(this.physics, this.hits, h, e)) out.add(e.id);
     }
     return out;
   }

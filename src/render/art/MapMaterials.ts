@@ -22,12 +22,14 @@ interface Spec {
   scale: number | 'fit';
   tint?: string;
   specular?: number;
+  /** Expoente do brilho (maior = reflexo mais concentrado). */
+  power?: number;
   /** Textura com recorte por transparência (pintura no chão). */
   cutout?: boolean;
 }
 
 const SPECS: Record<MaterialKey, Spec> = {
-  floor: { tex: T.concreteFloor, scale: 4, specular: 0.04 },
+  floor: { tex: T.concreteFloor, scale: 4, specular: 0.1, power: 48 },
   wall: { tex: T.concreteWall, scale: 4, specular: 0.03 },
   ceiling: { tex: T.concreteWall, scale: 4, specular: 0.03 },
   roof: { tex: T.corrugatedMetal, scale: 3, specular: 0.25 },
@@ -75,7 +77,7 @@ export class MapMaterials {
     if (spec.tint) m.diffuseColor = Color3.FromHexString(spec.tint);
     const s = spec.specular ?? 0.05;
     m.specularColor = new Color3(s, s, s);
-    m.specularPower = 32;
+    m.specularPower = spec.power ?? 32;
     if (spec.cutout) {
       m.diffuseTexture.hasAlpha = true;
       m.useAlphaFromDiffuseTexture = true;

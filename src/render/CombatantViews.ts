@@ -23,6 +23,7 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import type { Scene } from '@babylonjs/core/scene';
+import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
 import type { CombatantView, Team } from '../sim/Combatant';
 import type { EntityId } from '../sim/events';
 import { approach, type Vec3 } from '../sim/math';
@@ -132,12 +133,14 @@ export class CombatantViews {
   constructor(
     private readonly scene: Scene,
     private readonly relief = true,
+    shadowCaster?: (m: AbstractMesh) => void,
   ) {
     this.glb = new GlbSoldiers(
       scene,
       (id) => this.makeFlash(id),
       (id, parent) => this.makeBlob(id, parent),
       relief,
+      shadowCaster,
     );
   }
 

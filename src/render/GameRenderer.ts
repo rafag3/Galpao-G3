@@ -11,11 +11,13 @@ import { Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { ShadowGenerator } from '@babylonjs/core/Lights/Shadows/shadowGenerator';
 import '@babylonjs/core/Lights/Shadows/shadowGeneratorSceneComponent';
-import { RenderTargetTexture } from '@babylonjs/core/Materials/Textures/renderTargetTexture';
+import { ImageProcessingConfiguration } from '@babylonjs/core/Materials/imageProcessingConfiguration';
+import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
 
 import type { LevelData } from '../level/LevelData';
 import { MapMaterials, type MaterialKey } from './art/MapMaterials';
 import { buildSky } from './art/Sky';
+import { buildMapDetails } from './art/MapDetails';
 import { quatFromEuler, type Vec3 } from '../sim/math';
 import type { TargetState } from '../sim/TargetSystem';
 import { BombView } from './BombView';
@@ -93,7 +95,7 @@ export class GameRenderer {
 
     // Luz de preenchimento (céu) fria e sol quente: o contraste dá volume
     const hemi = new HemisphericLight('hemi', new Vector3(0.2, 1, 0.1), scene);
-    hemi.intensity = 0.65;
+    hemi.intensity = quality === 'high' ? 0.85 : 0.65;
     hemi.diffuse = new Color3(0.78, 0.84, 0.95);
     hemi.groundColor = new Color3(0.32, 0.3, 0.28);
     hemi.specular = Color3.Black();
@@ -102,21 +104,34 @@ export class GameRenderer {
     sun.intensity = 1.05;
     sun.diffuse = new Color3(1, 0.93, 0.8);
 
-    // Sombras do cenário: o mapa é estático, então o shadow map é desenhado
-    // uma única vez (custo zero por frame depois disso).
+    // Cor: tone mapping ACES e contraste dentro dos próprios shaders (sem
+    // pós-processamento, que no celular custa uma passada de tela inteira e
+    // não cobriria a câmera da arma).
+    if (quality === 'high') {
+      const ip = scene.imageProcessingConfiguration;
+      ip.toneMappingEnabled = true;
+      ip.toneMappingType = ImageProcessingConfiguration.TONEMAPPING_ACES;
+      ip.exposure = 1.55;
+      ip.contrast = 1.08;
+      ip.vignetteEnabled = true;
+      ip.vignetteWeight = 1.0;
+      ip.vignetteStretch = 0.4;
+      ip.vignetteColor = new Color4(0, 0, 0, 0);
+      ip.vignetteBlendMode = ImageProcessingConfiguration.VIGNETTEMODE_MULTIPLY;
+    }
+
+    // Sombras do sol: cenário e soldados. O shadow map é redesenhado todo
+    // quadro (no celular, a cada 2) para os soldados terem sombra de verdade;
+    // o cenário são ~12 malhas fundidas, então a passada é barata.
     const shadows = quality === 'high' ? new ShadowGenerator(lowEnd ? 1024 : 2048, sun) : null;
     if (shadows) {
       shadows.usePercentageCloserFiltering = true;
       shadows.filteringQuality = lowEnd ? ShadowGenerator.QUALITY_LOW : ShadowGenerator.QUALITY_MEDIUM;
       shadows.bias = 0.0015;
       shadows.normalBias = 0.02;
-      // Só congela depois que shaders e malhas estão prontos: congelar no
-      // primeiro frame grava um shadow map vazio.
-      scene.executeWhenReady(() => {
-        const map = shadows.getShadowMap()!;
-        map.refreshRate = RenderTargetTexture.REFRESHRATE_RENDER_ONCE;
-        map.resetRefreshCounter();
-      });
+      shadows.darkness = 0.15;
+      const map = shadows.getShadowMap()!;
+      map.refreshRate = lowEnd ? 2 : 1;
     }
     this.shadows = shadows;
 
@@ -125,7 +140,7 @@ export class GameRenderer {
     buildSiteSigns(scene, level.bombsites ?? []);
     this.targets = new TargetViews(scene, targets);
     this.impacts = new ImpactDecals(scene);
-    this.combatants = new CombatantViews(scene, this.quality === 'high');
+    this.combatants = new CombatantViews(scene, this.quality === 'high', shadows ? (m) => this.castShadow(m) : undefined);
     this.bomb = new BombView(scene);
     this.viewModel = new ViewModel(scene, this.camera);
     scene.setRenderingAutoClearDepthStencil(1, true);
@@ -159,6 +174,16 @@ export class GameRenderer {
       merged.freezeWorldMatrix();
       merged.doNotSyncBoundingInfo = true;
     }
+    // Sombra de contato e manchas no chão (só no modo alto: são transparências)
+    if (this.quality === 'high') {
+      for (const m of buildMapDetails(this.scene, level)) m.receiveShadows = false;
+    }
+  }
+
+  /** Soldados: projetam e recebem a sombra do sol. */
+  private castShadow(mesh: AbstractMesh): void {
+    this.shadows?.addShadowCaster(mesh, false);
+    mesh.receiveShadows = true;
   }
 
   /** Atualiza câmera e desenha um frame. */
