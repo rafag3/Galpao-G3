@@ -95,13 +95,13 @@ export class GameRenderer {
 
     // Luz de preenchimento (céu) fria e sol quente: o contraste dá volume
     const hemi = new HemisphericLight('hemi', new Vector3(0.2, 1, 0.1), scene);
-    hemi.intensity = quality === 'high' ? 0.85 : 0.65;
+    hemi.intensity = quality === 'high' ? 1.05 : 0.8;
     hemi.diffuse = new Color3(0.78, 0.84, 0.95);
-    hemi.groundColor = new Color3(0.32, 0.3, 0.28);
+    hemi.groundColor = new Color3(0.42, 0.4, 0.37);
     hemi.specular = Color3.Black();
     const sun = new DirectionalLight('sun', new Vector3(-0.45, -1, 0.35).normalize(), scene);
     sun.position = new Vector3(40, 90, -30);
-    sun.intensity = 1.05;
+    sun.intensity = 1.2;
     sun.diffuse = new Color3(1, 0.93, 0.8);
 
     // Cor: tone mapping ACES e contraste dentro dos próprios shaders (sem
@@ -110,11 +110,12 @@ export class GameRenderer {
     if (quality === 'high') {
       const ip = scene.imageProcessingConfiguration;
       ip.toneMappingEnabled = true;
-      ip.toneMappingType = ImageProcessingConfiguration.TONEMAPPING_ACES;
-      ip.exposure = 1.55;
-      ip.contrast = 1.08;
+      // Neutro (Khronos): comprime os brilhos sem escurecer os meios-tons como o ACES
+      ip.toneMappingType = ImageProcessingConfiguration.TONEMAPPING_KHR_PBR_NEUTRAL;
+      ip.exposure = 1.3;
+      ip.contrast = 1.05;
       ip.vignetteEnabled = true;
-      ip.vignetteWeight = 1.0;
+      ip.vignetteWeight = 0.5;
       ip.vignetteStretch = 0.4;
       ip.vignetteColor = new Color4(0, 0, 0, 0);
       ip.vignetteBlendMode = ImageProcessingConfiguration.VIGNETTEMODE_MULTIPLY;
@@ -129,7 +130,7 @@ export class GameRenderer {
       shadows.filteringQuality = lowEnd ? ShadowGenerator.QUALITY_LOW : ShadowGenerator.QUALITY_MEDIUM;
       shadows.bias = 0.0015;
       shadows.normalBias = 0.02;
-      shadows.darkness = 0.15;
+      shadows.darkness = 0.35;
       const map = shadows.getShadowMap()!;
       map.refreshRate = lowEnd ? 2 : 1;
     }

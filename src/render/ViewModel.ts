@@ -13,6 +13,7 @@ import { Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { CreateCylinder } from '@babylonjs/core/Meshes/Builders/cylinderBuilder';
 import { CreatePlane } from '@babylonjs/core/Meshes/Builders/planeBuilder';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { PointLight } from '@babylonjs/core/Lights/pointLight';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture';
 import { Texture } from '@babylonjs/core/Materials/Textures/texture';
@@ -79,6 +80,8 @@ export class ViewModel {
   private shellOrigin = new Vector3(0.035, 0.02, 0.06);
   private readonly leftHand: TransformNode;
   private readonly flash: Mesh;
+  /** Luz do disparo: acende só a arma e as mãos (luz restrita, barata). */
+  private readonly flashLight: PointLight;
   private readonly shells: Shell[] = [];
   private nextShell = 0;
   private kick = 0;
@@ -201,6 +204,12 @@ export class ViewModel {
     this.attach(this.flash, this.gun);
     this.flash.position.set(0, 0, MUZZLE_Z + 0.06);
     this.flash.setEnabled(false);
+    this.flashLight = new PointLight('vm-flash-light', Vector3.Zero(), scene);
+    this.flashLight.parent = this.flash;
+    this.flashLight.diffuse = new Color3(1, 0.72, 0.38);
+    this.flashLight.specular = new Color3(1, 0.8, 0.5);
+    this.flashLight.range = 1.4;
+    this.flashLight.intensity = 0; // sempre ligada com 0: ligar/desligar recompilaria os shaders
 
     // ---- Cápsulas (pool reaproveitado)
     const brass = new StandardMaterial('vm-brass', scene);
@@ -293,6 +302,7 @@ export class ViewModel {
 
   private attach(m: Mesh, parent: TransformNode) {
     m.parent = parent;
+    this.flashLight?.includedOnlyMeshes.push(m);
     m.layerMask = VIEWMODEL_LAYER;
     m.renderingGroupId = 1;
     m.isPickable = false;
@@ -418,6 +428,7 @@ export class ViewModel {
     this.kick *= Math.exp(-dt * 16);
     this.flashTimer -= dt;
     this.flash.setEnabled(this.flashTimer > 0);
+    this.flashLight.intensity = this.flashTimer > 0 ? 3 * (this.flashTimer / 0.05) : 0;
 
     // Balanço ao andar + respiração parado
     if (grounded) this.bobPhase += dt * (6 + 6 * speedNorm) * Math.min(1, speedNorm * 3);

@@ -98,7 +98,7 @@ function stainTexture(scene: Scene): DynamicTexture {
       const ox = (rng.next() - 0.5) * S * 0.22;
       const oy = (rng.next() - 0.5) * S * 0.22;
       const g = ctx.createRadialGradient(cx + ox, cy + oy, 0, cx + ox, cy + oy, r);
-      const a = cell === 0 ? 0.26 : 0.14;
+      const a = cell === 0 ? 0.16 : 0.1;
       g.addColorStop(0, `rgba(255,255,255,${a})`);
       g.addColorStop(1, 'rgba(255,255,255,0)');
       ctx.fillStyle = g;

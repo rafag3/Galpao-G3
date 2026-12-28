@@ -14,21 +14,25 @@ DEST = os.environ.get('DEST', os.path.join(os.path.dirname(os.path.abspath(__fil
 TEX = 1024
 
 LOOK = {
+    # CT: azul vivo (cor do time no HUD); TR: areia e laranja. Os dois têm de
+    # se separar de longe e na sombra, então diferem em matiz E em claridade.
     'ct': dict(
         rifle='ar',
-        shirt=[(0.15, 0.19, 0.28), (0.19, 0.235, 0.33), (0.12, 0.15, 0.22)], camo='digital',
-        pants=[(0.15, 0.19, 0.28), (0.19, 0.235, 0.33), (0.12, 0.15, 0.22)],
-        gloves=(0.05, 0.05, 0.055), boots=(0.06, 0.06, 0.065), sleeve=0.69,
-        vest=(0.2, 0.22, 0.25), pouch=(0.17, 0.19, 0.22), helmet=(0.18, 0.2, 0.23),
-        pads=(0.09, 0.09, 0.1), strap=(0.07, 0.07, 0.075), lens=(0.85, 0.55, 0.12), belt=(0.08, 0.08, 0.085),
+        shirt=[(0.2, 0.36, 0.68), (0.26, 0.44, 0.78), (0.15, 0.28, 0.56)], camo='digital',
+        pants=[(0.18, 0.31, 0.6), (0.24, 0.39, 0.7), (0.13, 0.24, 0.5)],
+        gloves=(0.08, 0.09, 0.12), boots=(0.08, 0.09, 0.11), sleeve=0.69,
+        vest=(0.2, 0.27, 0.4), pouch=(0.17, 0.23, 0.35), helmet=(0.18, 0.27, 0.45),
+        pads=(0.1, 0.12, 0.16), strap=(0.08, 0.09, 0.12), lens=(0.85, 0.55, 0.12), belt=(0.1, 0.11, 0.14),
+        patch=(0.15, 0.55, 1.0),
     ),
     'tr': dict(
         rifle='ak',
-        shirt=[(0.25, 0.26, 0.17), (0.28, 0.29, 0.19), (0.22, 0.23, 0.15)], camo='solid',
-        pants=[(0.45, 0.38, 0.27), (0.34, 0.29, 0.2), (0.53, 0.47, 0.35)],
-        gloves=(0.27, 0.2, 0.14), boots=(0.2, 0.15, 0.1), sleeve=0.5,
-        vest=(0.24, 0.25, 0.16), pouch=(0.21, 0.22, 0.14), mask=(0.06, 0.06, 0.065), scarf=(0.5, 0.45, 0.34),
-        pack=(0.27, 0.24, 0.17), pads=(0.14, 0.12, 0.09), strap=(0.16, 0.16, 0.11), belt=(0.2, 0.16, 0.11),
+        shirt=[(0.72, 0.6, 0.42), (0.78, 0.66, 0.47), (0.64, 0.53, 0.37)], camo='solid',
+        pants=[(0.66, 0.55, 0.38), (0.52, 0.41, 0.27), (0.76, 0.66, 0.48)],
+        gloves=(0.4, 0.27, 0.15), boots=(0.32, 0.22, 0.13), sleeve=0.5,
+        vest=(0.6, 0.34, 0.14), pouch=(0.52, 0.3, 0.13), mask=(0.07, 0.07, 0.075), scarf=(0.9, 0.48, 0.15),
+        pack=(0.5, 0.36, 0.2), pads=(0.3, 0.2, 0.12), strap=(0.3, 0.2, 0.11), belt=(0.3, 0.2, 0.11),
+        patch=(1.0, 0.45, 0.1),
     ),
 }[TEAM]
 
@@ -375,6 +379,12 @@ def build_gear(body, arm):
         o = wrap(o, body, 0.008, 0.012); skin_from(o, body, arm, (f'calf_{side}', f'foot_{side}')); tag(o, LOOK['boots'], 0.1)
         o = box(f'heel{side}', (0.1, 0.17, 0.026), (fx, 0.005, 0.009), 0.25); rigid(o, arm, f'foot_{side}'); tag(o, LOOK['strap'])
         o = box(f'toe{side}', (0.095, 0.085, 0.022), (fx, -0.12, 0.007), 0.3); rigid(o, arm, f'ball_{side}'); tag(o, LOOK['strap'])
+    # braçadeira da cor do time (identifica de longe e de costas)
+    for sx, side in ((-1, 'r'), (1, 'l')):
+        o = band(f'armband{side}', -0.035, 0.035, 0.075, 0.0, 16, 1)
+        o.rotation_euler = (0, math.radians(90), 0); o.location = (sx * 0.33, 0.065, 1.456)
+        activate(o); bpy.ops.object.transform_apply(location=True, rotation=True)
+        o = wrap(o, body, 0.006, 0.01); skin_from(o, body, arm, (f'upperarm_{side}',)); tag(o, LOOK['patch'], 0.05)
     def straps(width, x, z_top, thick):
         for sx in (-1, 1):
             bm = bmesh.new(); rows = []
