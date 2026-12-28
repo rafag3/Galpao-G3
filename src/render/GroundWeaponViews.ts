@@ -49,7 +49,7 @@ export class GroundWeaponViews {
     mat.specularColor = new Color3(0.45, 0.45, 0.45);
     mat.specularPower = 40;
     // Brilho fraco: no chão escuro do galpão a arma some sem isso
-    mat.emissiveColor = new Color3(0.16, 0.15, 0.12);
+    mat.emissiveColor = new Color3(0.34, 0.32, 0.26);
     for (const [kind, parts] of Object.entries(SHAPES) as [WeaponKind, (typeof SHAPES)['rifle']][]) {
       const boxes = parts.map(([w, h, d, x, y, z]) => {
         const b = CreateBox('gw', { width: w, height: h, depth: d }, scene);
@@ -78,6 +78,7 @@ export class GroundWeaponViews {
         v.isPickable = false;
         // Deitada de lado no chão
         v.rotation.set(0, g.yaw, Math.PI / 2);
+        v.scaling.setAll(1.25); // um pouco maior que o real: no celular a arma no chão vira poucos pixels
         v.position.set(g.position.x, g.position.y + 0.03, g.position.z);
         this.views.set(g.id, v);
       }

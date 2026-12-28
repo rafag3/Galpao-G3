@@ -314,7 +314,7 @@ export class ViewModel {
     return {
       node,
       muzzle: new Vector3(0, -0.006, len - 0.055),
-      base: new Vector3(0.1, -0.11, 0.34),
+      base: new Vector3(0.085, -0.075, 0.3),
       left: new Vector3(-0.04, -0.105, -0.06),
       mag,
       magPos: new Vector3(0, -0.055, 0),
@@ -417,17 +417,17 @@ export class ViewModel {
     // Faca na mão fechada, lâmina para a frente e um pouco para cima
     const k = new TransformNode('vm-knife-blade', this.scene);
     k.parent = grip;
-    k.rotation.x = 1.25;
+    k.rotation.x = 0.35;
     this.group(grip, this.mats.polymer, [[0.026, 0.11, 0.032, 0, -0.005, 0]]); // cabo
     this.group(k, this.mats.metal, [[0.012, 0.016, 0.07, 0, 0.0, 0.02]]); // guarda
     this.group(k, this.mats.steel, [
-      [0.006, 0.03, 0.17, 0, 0.004, 0.13], // lâmina
-      [0.005, 0.016, 0.04, 0, -0.002, 0.225, -0.25], // ponta
+      [0.006, 0.028, 0.12, 0, 0.004, 0.1], // lâmina
+      [0.005, 0.014, 0.035, 0, -0.002, 0.17, -0.25], // ponta
     ]);
     return {
       node,
       muzzle: new Vector3(0, 0, 0.3),
-      base: new Vector3(0.17, -0.16, 0.3),
+      base: new Vector3(0.15, 0.0, 0.34),
       left: null,
       mag: null,
       magPos: MAG_POS.clone(),

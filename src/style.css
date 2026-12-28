@@ -714,7 +714,7 @@ body.is-touch .hud-slots .slot-key { display: none; }
   pointer-events: none !important;
   z-index: 5;
 }
-body.is-touch .hud-money { bottom: auto; top: calc(48px + var(--safe-t)); right: calc(168px + var(--safe-r)); }
+body.is-touch .hud-money { bottom: auto; top: calc(112px + var(--safe-t)); right: calc(86px + var(--safe-r)); }
 
 /* Colete ao lado da vida */
 .armor-value { display: inline-flex; align-items: center; gap: 3px; font-size: 13px; font-weight: 700; color: #8fbcff; }
@@ -770,7 +770,7 @@ body.is-touch .hud-prompt { top: 52%; }
   z-index: 6;
 }
 body.can-buy .hud-buy { display: block; }
-body.is-touch .hud-buy { bottom: auto; top: calc(10px + var(--safe-t)); right: calc(168px + var(--safe-r)); padding: 6px 12px; }
+body.is-touch .hud-buy { bottom: auto; top: calc(14px + var(--safe-t)); right: calc(218px + var(--safe-r)); padding: 6px 12px; }
 
 /* Menu de compra */
 .buy-menu { position: absolute; inset: 0; z-index: 20; display: grid; place-items: center; background: rgba(0, 0, 0, 0.35); }
