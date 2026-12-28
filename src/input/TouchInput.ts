@@ -30,6 +30,7 @@ export class TouchInput implements InputSource {
   private crouchToggled = false;
   private useHeld = false;
   private readonly useBtn: HTMLButtonElement;
+  private readonly altBtn: HTMLButtonElement;
 
   constructor(parent: HTMLElement) {
     const opts = { signal: this.abort.signal };
@@ -48,8 +49,13 @@ export class TouchInput implements InputSource {
     const useBtn = button('touch-btn btn-use', 'Plantar');
     this.useBtn = useBtn;
     const crouchBtn = button('touch-btn btn-crouch', 'Agachar');
+    // Troca rápida (última arma), luneta / golpe forte e soltar a arma
+    const switchBtn = button('touch-btn btn-switch', 'Trocar');
+    const altBtn = button('touch-btn btn-alt', 'Mira');
+    this.altBtn = altBtn;
+    const dropBtn = button('touch-btn btn-drop', 'Soltar');
 
-    this.root.append(moveZone, lookZone, fireBtn, reloadBtn, jumpBtn, crouchBtn, useBtn);
+    this.root.append(moveZone, lookZone, fireBtn, reloadBtn, jumpBtn, crouchBtn, useBtn, switchBtn, altBtn, dropBtn);
     parent.append(this.root);
 
     // ---- Joystick flutuante: nasce onde o polegar toca
@@ -126,6 +132,9 @@ export class TouchInput implements InputSource {
     useBtn.addEventListener('pointercancel', endUse, opts);
 
     tapButton(reloadBtn, () => (this.pressed.reload = true), opts);
+    tapButton(switchBtn, () => (this.pressed.switchTo = 'last'), opts);
+    tapButton(altBtn, () => (this.pressed.alt = true), opts);
+    tapButton(dropBtn, () => (this.pressed.drop = true), opts);
     tapButton(jumpBtn, () => (this.pressed.jump = true), opts);
     // Agachar alterna: segurar um botão ocuparia o polegar da mira
     tapButton(
@@ -197,6 +206,16 @@ export class TouchInput implements InputSource {
     const p = this.pressed;
     this.pressed = noPressed();
     return p;
+  }
+
+  /** Pedido vindo de fora dos botões (toque na lista de armas do HUD). */
+  queue(p: Partial<PressedActions>): void {
+    Object.assign(this.pressed, p);
+  }
+
+  /** Rótulo do botão secundário: "Mira" (luneta) ou "Golpe forte" (faca). */
+  setAltLabel(label: string): void {
+    if (this.altBtn.textContent !== label) this.altBtn.textContent = label;
   }
 
   /** Rótulo do botão de ação: "Plantar" como TR, "Desarmar" como CT. */

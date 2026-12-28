@@ -1,13 +1,15 @@
 // Orquestra input → simulação (passo fixo) → eventos → render/áudio/HUD.
 
 import { SceneInstrumentation } from '@babylonjs/core/Instrumentation/sceneInstrumentation';
-import { SoundFx } from '../audio/SoundFx';
+import { type Spatial, SoundFx } from '../audio/SoundFx';
+import { BuyMenu } from '../ui/BuyMenu';
+import { RAPIER } from '../sim/PhysicsWorld';
 import { InputManager } from '../input/InputManager';
 import { KeyboardMouseInput } from '../input/KeyboardMouseInput';
 import { TouchInput } from '../input/TouchInput';
 import type { LevelData } from '../level/LevelData';
 import { GameRenderer } from '../render/GameRenderer';
-import { LOOK, MOVE, ROUND, SIM_DT } from '../sim/config';
+import { LOOK, MOVE, SIM_DT, STEPS } from '../sim/config';
 import { type Team, viewOf } from '../sim/Combatant';
 import type { EntityId, SimEvent } from '../sim/events';
 import { GameSim, type SimOptions } from '../sim/GameSim';
@@ -20,11 +22,12 @@ import { KillFeed } from '../ui/KillFeed';
 import { displayName } from '../ui/names';
 import { Hud } from '../ui/Hud';
 import { type BombAction, RoundHud } from '../ui/RoundHud';
-import { inSite } from '../sim/RoundSystem';
 import { StartOverlay } from '../ui/StartOverlay';
 import { FixedStepLoop } from './FixedStepLoop';
 import { settings } from './Settings';
 import { trackViewport } from './viewport';
+
+const touch = () => document.body.classList.contains('is-touch');
 
 export const isTouchDevice = () =>
   window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
@@ -59,6 +62,9 @@ export class Game {
   /** Pés de cada combatente nos dois últimos ticks (interpolação do render). */
   private prevFeet = new Map<EntityId, Vec3>();
   private currFeet = new Map<EntityId, Vec3>();
+  /** Distância andada desde o último passo, por combatente (som de passos). */
+  private stepDist = new Map<EntityId, number>();
+  private buyMenu?: BuyMenu;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -93,10 +99,11 @@ export class Game {
       this.sim.tick(this.input.sampleTick(this.view.yaw, this.view.pitch), dt);
       this.currEye = this.sim.player.eyePosition();
       this.captureFeet();
+      this.footsteps(dt);
       for (const e of this.sim.drainEvents()) this.onEvent(e);
     });
 
-    this.hud = new Hud(this.uiRoot);
+    this.hud = new Hud(this.uiRoot, (slot) => this.touch?.queue({ switchTo: slot }));
     this.minimap = new Minimap(this.uiRoot, level);
     this.killFeed = new KillFeed(this.uiRoot);
     this.allyTags = new AllyTags(this.uiRoot);
@@ -106,6 +113,7 @@ export class Game {
         this.input.clearLatched();
       });
     }
+    if (this.sim.economy) this.setupBuyMenu(touch);
     this.debug = new DebugHud(this.uiRoot);
     this.instrumentation = new SceneInstrumentation(this.renderer.scene);
 
@@ -142,7 +150,7 @@ export class Game {
     this.uiRoot.append(gear);
     // PC: soltar o mouse (Esc) pausa
     document.addEventListener('pointerlockchange', () => {
-      if (!touch && document.pointerLockElement !== this.canvas) pause();
+      if (!touch && document.pointerLockElement !== this.canvas && !this.buyMenu?.open) pause();
     });
     // Celular: app em segundo plano pausa
     document.addEventListener('visibilitychange', () => document.hidden && pause());
@@ -202,6 +210,99 @@ export class Game {
     };
   }
 
+  /** Menu de compra: botão "Comprar" (celular) ou tecla B (PC). */
+  private setupBuyMenu(touch: boolean): void {
+    this.buyMenu = new BuyMenu(this.uiRoot, {
+      onBuy: (item) => this.sim.buy(this.sim.human, item),
+      onRebuy: () => this.sim.rebuy(),
+      onClose: () => {
+        // PC: volta a capturar o mouse (o clique em Fechar é um gesto do usuário)
+        if (!touch && this.running) this.keyboard?.requestLock();
+      },
+    });
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'hud-buy';
+    b.textContent = touch ? 'Comprar' : 'Comprar (B)';
+    b.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      this.buyMenu?.toggle();
+    });
+    this.uiRoot.append(b);
+    window.addEventListener('keydown', (e) => {
+      if (!this.running || e.repeat) return;
+      if (e.code === 'KeyB' && this.sim.canBuy(this.sim.human)) {
+        if (this.buyMenu!.open) this.buyMenu!.close();
+        else {
+          this.buyMenu!.show();
+          document.exitPointerLock?.(); // libera o mouse para clicar nos itens
+        }
+      } else if (e.code === 'Escape' && this.buyMenu!.open) this.buyMenu!.close();
+    });
+  }
+
+  /** Itens que o jogador já tem (botões da compra ficam marcados). */
+  private owned(): Set<string> {
+    const h = this.sim.human;
+    const out = new Set<string>(h.inventory.list().map((x) => x.def.id));
+    if (h.armor >= 100) out.add('armor');
+    if (h.armor >= 100 && h.helmet) out.add('armorHelmet');
+    if (h.defuseKit) out.add('kit');
+    return out;
+  }
+
+  /**
+   * Som posicional: volume pela distância, lado pelo ângulo em relação à
+   * câmera e abafado de longe ou atrás de parede.
+   * @param ref até esta distância o som chega cheio
+   */
+  private spatial(p: Vec3, ref: number, maxGain = 1): Spatial {
+    const me = this.sim.player.eyePosition();
+    const dx = p.x - me.x;
+    const dz = p.z - me.z;
+    const d = Math.hypot(dx, dz, p.y - me.y);
+    const a = Math.atan2(dx, dz) - this.view.yaw;
+    let muffle = clamp(d / 80, 0, 0.55);
+    if (d > 2 && this.blocked(me, p, d)) muffle = Math.min(1, muffle + 0.4);
+    return { gain: Math.min(maxGain, ref / Math.max(ref, d)), pan: Math.sin(a) * 0.85, muffle };
+  }
+
+  /** Parede entre o jogador e um ponto (raio ignorando pessoas). */
+  private blocked(from: Vec3, to: Vec3, d: number): boolean {
+    const dir = { x: (to.x - from.x) / d, y: (to.y - from.y) / d, z: (to.z - from.z) / d };
+    const hit = this.sim.physics.world.castRay(
+      new RAPIER.Ray(from, dir),
+      d - 0.4,
+      true,
+      undefined,
+      undefined,
+      this.sim.human.controller.collider,
+      undefined,
+      (c) => !this.sim.hits.ownerOf(c),
+    );
+    return !!hit;
+  }
+
+  /** Passos de todos: um a cada passada, quando vão rápido o bastante para fazer barulho. */
+  private footsteps(dt: number): void {
+    for (const c of this.sim.combatants()) {
+      const s = c.controller.state;
+      const speed = Math.hypot(s.velocity.x, s.velocity.z);
+      if (!c.alive || !s.grounded || speed < STEPS.minSpeed) {
+        this.stepDist.set(c.id, STEPS.stride * 0.6); // primeiro passo sai logo
+        continue;
+      }
+      const acc = (this.stepDist.get(c.id) ?? 0) + speed * dt;
+      if (acc < STEPS.stride) {
+        this.stepDist.set(c.id, acc);
+        continue;
+      }
+      this.stepDist.set(c.id, acc - STEPS.stride);
+      if (c === this.sim.human) this.sound.footstep({ gain: 0.16, pan: 0, muffle: 0.3 });
+      else this.sound.footstep(this.spatial(s.feet, 3, 0.7));
+    }
+  }
+
   /** Recomeça a partida pelo menu (troca de lado ou "Recomeçar partida"). */
   private restart(side?: Team): void {
     this.sim.restartMatch(side);
@@ -221,12 +322,12 @@ export class Game {
     this.prevFeet = new Map(this.currFeet);
   }
 
-  private reportKill(attacker: EntityId, victim: EntityId, head: boolean): void {
+  private reportKill(attacker: EntityId, victim: EntityId, head: boolean, weapon?: string): void {
     const k = this.sim.find(attacker);
     const v = this.sim.find(victim);
     if (!v) return;
     const mine = attacker === 'player' || victim === 'player';
-    this.killFeed?.add(k ? { name: displayName(k.id), team: k.team } : null, { name: displayName(v.id), team: v.team }, head, mine);
+    this.killFeed?.add(k ? { name: displayName(k.id), team: k.team } : null, { name: displayName(v.id), team: v.team }, head, mine, weapon);
   }
 
   /**
@@ -291,25 +392,44 @@ export class Game {
       case 'shot':
         if (mine(e.shooter)) {
           this.renderer.viewModel.onShot();
-          this.sound.shot();
+          this.sound.shot(e.weapon);
         } else {
           this.renderer.combatants.onShot(e.shooter);
-          // Volume cai com a distância (inverso, com piso)
-          const me = this.sim.player.eyePosition();
-          const d = Math.hypot(e.origin.x - me.x, e.origin.z - me.z);
-          this.sound.shot(Math.min(0.8, 6 / Math.max(6, d)));
+          this.sound.shot(e.weapon, this.spatial(e.origin, 6, 0.8));
         }
+        break;
+      case 'melee':
+        if (mine(e.shooter)) {
+          this.renderer.viewModel.onMelee(e.heavy);
+          this.sound.melee(e.heavy, e.landed);
+        } else {
+          const c = this.sim.find(e.shooter);
+          if (c) this.sound.melee(e.heavy, e.landed, this.spatial(c.controller.eyePosition(), 2, 0.8));
+        }
+        break;
+      case 'weaponSwitch':
+        if (mine(e.id)) this.sound.switchWeapon();
+        break;
+      case 'weaponPickup':
+        if (mine(e.id)) this.sound.pickup();
+        break;
+      case 'purchase':
+        if (mine(e.id)) this.sound.buy();
+        break;
+      case 'weaponDrop':
+      case 'money':
         break;
       case 'impact':
         if (!e.onEntity) this.renderer.impacts.add(e.point, e.normal);
         break;
       case 'hit':
-        if (e.killed && !e.victim.startsWith('target:')) this.reportKill(e.attacker, e.victim, e.part === 'head');
+        if (e.killed && !e.victim.startsWith('target:')) this.reportKill(e.attacker, e.victim, e.part === 'head', e.weapon);
         if (mine(e.attacker)) {
           this.hits++;
           if (e.killed) this.kills++;
           this.hud?.showHit(e.part === 'head', e.killed);
           this.sound.hit(e.part === 'head', e.killed);
+          if (e.armored) this.sound.armorHit(e.part === 'head');
         }
         if (e.victim.startsWith('target:')) this.renderer.targets.onHit(Number(e.victim.slice(7)));
         else if (mine(e.victim)) {
@@ -369,8 +489,11 @@ export class Game {
     let alpha = 1;
 
     if (this.running) {
-      this.view.yaw = (this.view.yaw + look.yaw) % (Math.PI * 2);
-      this.view.pitch = clamp(this.view.pitch + look.pitch, -LOOK.maxPitch, LOOK.maxPitch);
+      // Com a luneta, o mesmo arraste gira menos (proporcional ao zoom)
+      const w0 = this.sim.weapon.state;
+      const zoom = w0.scoped && w0.def.scope ? w0.def.scope.fov / GameRenderer.FOV : 1;
+      this.view.yaw = (this.view.yaw + look.yaw * zoom) % (Math.PI * 2);
+      this.view.pitch = clamp(this.view.pitch + look.pitch * zoom, -LOOK.maxPitch, LOOK.maxPitch);
       this.input.pollFrame();
       alpha = this.loop.advance(dt);
     }
@@ -400,12 +523,25 @@ export class Game {
     this.renderer.targets.update(dt, this.sim.targets.targets);
     this.renderer.viewModel.setTeam(human.team);
     this.renderer.viewModel.setVisible(human.alive);
-    this.renderer.viewModel.update(dt, w, speedNorm, p.grounded);
+    this.renderer.viewModel.update(dt, w, speedNorm, p.grounded, human.inventory.deployProgress);
+    this.renderer.ground.update(this.sim.ground);
+    // Luneta: campo de visão estreito (a mira também fica mais lenta, ver acima)
+    const fov = w.scoped && w.def.scope && human.alive ? w.def.scope.fov : GameRenderer.FOV;
     // O recuo desloca a câmera junto com a mira dos tiros
-    this.renderer.render(eye, this.view.yaw + w.recoilYaw, this.view.pitch + w.recoilPitch);
+    this.renderer.render(eye, this.view.yaw + w.recoilYaw, this.view.pitch + w.recoilPitch, fov);
 
     const spreadPx = this.sim.weapon.currentSpread(p) * this.renderer.pixelsPerRadian();
-    this.hud?.update(dt, w, spreadPx);
+    this.hud?.update(dt, w, spreadPx, {
+      slots: human.inventory.list(),
+      active: human.inventory.active,
+      money: this.sim.economy ? human.money : null,
+      armor: human.armor,
+      helmet: human.helmet,
+      scoped: w.scoped && human.alive,
+    });
+    this.touch?.setAltLabel(w.def.melee ? 'Golpe forte' : 'Mira');
+    document.body.classList.toggle('can-alt', human.alive && (!!w.def.scope || !!w.def.melee));
+    document.body.classList.toggle('can-drop', human.alive && w.def.slot !== 'melee');
     this.hud?.updateStatus(
       dt,
       human.health,
@@ -419,20 +555,17 @@ export class Game {
     const rounds = this.sim.rounds;
     if (rounds) {
       const bomb = rounds.bomb;
-      const live = rounds.state.phase === 'live' && human.alive;
-      let action: BombAction = null;
-      if (live && bomb.status === 'carried' && bomb.carrier === human.id && inSite(rounds.bombsites, p.feet)) action = 'plant';
-      else if (
-        live &&
-        human.team === 'defense' &&
-        bomb.status === 'planted' &&
-        Math.hypot(p.feet.x - bomb.position.x, p.feet.z - bomb.position.z) < ROUND.defuseRange
-      )
-        action = 'defuse';
-      document.body.classList.toggle('can-use', action !== null);
-      this.touch?.setUseLabel(action === 'defuse' ? 'Desarmar' : 'Plantar');
+      const action: BombAction = rounds.bombActionFor(human);
+      // Sem bomba para plantar/desarmar, a ação pega a arma do chão (trocando)
+      const near = action ? null : this.sim.groundWeaponNear(human);
+      document.body.classList.toggle('can-use', action !== null || near !== null);
+      this.touch?.setUseLabel(action === 'defuse' ? 'Desarmar' : action === 'plant' ? 'Plantar' : 'Pegar');
+      this.hud?.setPrompt(near && !touch() ? `E: pegar ${near.def.name}` : near ? `Pegar ${near.def.name}` : '');
+      const canBuy = this.sim.canBuy(human);
+      document.body.classList.toggle('can-buy', canBuy);
+      this.buyMenu?.update(dt, { canBuy, money: human.money, team: human.team, timeLeft: rounds.buyTimeLeft, owned: this.owned() });
       this.roundHud?.update(dt, rounds.state, bomb, this.sim.combatants(), human, action);
-      if (this.renderer.bomb.update(dt, bomb)) this.sound.beep();
+      if (this.renderer.bomb.update(dt, bomb)) this.sound.beep(this.spatial(bomb.position, 6));
     }
     this.updateMinimap(dt, lerpFeet);
     this.killFeed?.update(dt);

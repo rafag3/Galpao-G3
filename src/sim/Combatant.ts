@@ -2,6 +2,7 @@
 // equipe. Humano e bot são a MESMA estrutura; só muda de onde vem o intent.
 
 import type { EntityId } from './events';
+import type { Inventory } from './Inventory';
 import type { Vec3 } from './math';
 import type { PlayerController } from './PlayerController';
 import type { WeaponController } from './WeaponController';
@@ -12,8 +13,17 @@ export interface Combatant {
   id: EntityId;
   team: Team;
   controller: PlayerController;
-  weapon: WeaponController;
+  inventory: Inventory;
+  /** Arma na mão (atalho para `inventory.weapon`). */
+  readonly weapon: WeaponController;
   health: number;
+  /** Colete (0 a 100): segura parte do dano no corpo. */
+  armor: number;
+  /** Capacete: o colete também protege a cabeça. */
+  helmet: boolean;
+  /** Kit de desarme (defesa): desarma mais rápido. */
+  defuseKit: boolean;
+  money: number;
   maxHealth: number;
   alive: boolean;
   diedAt: number;
@@ -30,6 +40,9 @@ export interface CombatantView {
   team: Team;
   alive: boolean;
   health: number;
+  armor: number;
+  /** Arma na mão. */
+  weapon: string;
   feet: Vec3;
   yaw: number;
   pitch: number;
@@ -44,6 +57,8 @@ export function viewOf(c: Combatant): CombatantView {
     team: c.team,
     alive: c.alive,
     health: c.health,
+    armor: c.armor,
+    weapon: c.weapon.state.def.id,
     feet: { ...s.feet },
     yaw: s.yaw,
     pitch: s.pitch,

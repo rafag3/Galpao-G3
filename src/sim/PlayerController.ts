@@ -63,8 +63,11 @@ export class PlayerController {
     this.controller.setSlideEnabled(true);
   }
 
-  /** Um tick de simulação com passo fixo. */
-  step(intent: MoveIntent, dt: number): void {
+  /**
+   * Um tick de simulação com passo fixo.
+   * @param speedMul peso da arma na mão (faca mais rápida, precisão mais lenta)
+   */
+  step(intent: MoveIntent, dt: number, speedMul = 1): void {
     const s = this.state;
     // A visão vem no intent (ângulos absolutos): o servidor recebe o mesmo.
     s.yaw = intent.yaw;
@@ -85,7 +88,7 @@ export class PlayerController {
     const dirX = iz * sin + ix * cos;
     const dirZ = iz * cos - ix * sin;
 
-    const speed = s.crouching ? MOVE.crouchSpeed : intent.run ? MOVE.runSpeed : MOVE.walkSpeed;
+    const speed = (s.crouching ? MOVE.crouchSpeed : intent.run ? MOVE.runSpeed : MOVE.walkSpeed) * speedMul;
     const accel = (s.grounded ? MOVE.groundAccel : MOVE.airAccel) * dt;
     s.velocity.x = approach(s.velocity.x, dirX * speed, accel);
     s.velocity.z = approach(s.velocity.z, dirZ * speed, accel);
@@ -156,6 +159,11 @@ export class PlayerController {
   /** Altura (y) a partir da qual um tiro conta como na cabeça. */
   headLineY(): number {
     return this.state.feet.y + this.height - 0.3;
+  }
+
+  /** Abaixo disto o tiro conta como nas pernas (agachado, as pernas dobram e ficam mais baixas). */
+  legLineY(): number {
+    return this.state.feet.y + this.height * (this.state.crouching ? 0.3 : 0.45);
   }
 
   /** Altura do peito, onde os bots miram. */

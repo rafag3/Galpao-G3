@@ -63,3 +63,30 @@ export function sleeveDefense(): TexturePair {
     return { c: mix(hex('#283a57'), hex('#1b2840'), n * 0.4 + weave * 0.2), h: weave * 0.15 };
   }, 1.5, SIZE);
 }
+
+/** Madeira envernizada com veio (coronha e telha da escopeta). */
+export function wood(): TexturePair {
+  return render((u, v) => {
+    const n = fbm(u, v, 3, 3, 231);
+    const grain = Math.sin((v * 34 + n * 3.2) * Math.PI) * 0.5 + 0.5;
+    return { c: mix(hex('#6b3d1f'), hex('#3e2210'), grain * 0.55 + n * 0.25), h: grain * 0.2 };
+  }, 1.5, SIZE);
+}
+
+/** Aço escovado claro (lâmina da faca, pistola .50). */
+export function steel(): TexturePair {
+  return render((u, v) => {
+    const n = fbm(u * 0.2, v * 6, 4, 2, 241);
+    const brush = hash(Math.floor(u * 4), Math.floor(v * 96), 9);
+    return { c: mix(hex('#c4c9cf'), hex('#8b9097'), n * 0.5 + brush * 0.2), h: brush * 0.1 };
+  }, 1.5, SIZE);
+}
+
+/** Polímero areia/oliva (submetralhadora e precisão, para não ficar tudo preto). */
+export function polymerTan(): TexturePair {
+  return render((u, v) => {
+    const n = fbm(u, v, 4, 3, 251);
+    const stipple = hash(Math.floor(u * 64), Math.floor(v * 64), 11) > 0.62 ? 1 : 0;
+    return { c: mix(hex('#8a7a5a'), hex('#5e523b'), n * 0.5 + stipple * 0.2), h: stipple * 0.35 + n * 0.1 };
+  }, 1.5, SIZE);
+}

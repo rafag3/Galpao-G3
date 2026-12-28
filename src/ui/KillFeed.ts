@@ -2,6 +2,8 @@
 // cabeça. Cada linha some depois de alguns segundos; no máximo 4 na tela.
 
 import type { Team } from '../sim/Combatant';
+import { weaponById } from '../sim/weapons';
+import { WEAPON_ICONS } from './Hud';
 
 const SHOW_SECONDS = 5;
 const MAX_LINES = 4;
@@ -28,7 +30,7 @@ export class KillFeed {
     parent.append(this.root);
   }
 
-  add(killer: { name: string; team: Team } | null, victim: { name: string; team: Team }, head: boolean, mine: boolean): void {
+  add(killer: { name: string; team: Team } | null, victim: { name: string; team: Team }, head: boolean, mine: boolean, weapon?: string): void {
     const el = document.createElement('div');
     el.className = `kf-line${mine ? ' mine' : ''}`;
     const name = (n: { name: string; team: Team }) => {
@@ -38,7 +40,10 @@ export class KillFeed {
       return s;
     };
     if (killer) el.append(name(killer));
-    el.insertAdjacentHTML('beforeend', RIFLE_ICON + (head ? HEAD_ICON : ''));
+    // Silhueta da arma usada (explosão: sem arma) e o nome curto dela
+    const def = weapon ? weaponById(weapon) : undefined;
+    const icon = def ? WEAPON_ICONS[def.kind].replace('<svg', '<svg class="kf-gun"') : RIFLE_ICON;
+    el.insertAdjacentHTML('beforeend', icon + (def ? `<span class="kf-weapon">${def.short}</span>` : '') + (head ? HEAD_ICON : ''));
     el.append(name(victim));
     this.root.append(el);
     this.lines.push({ el, until: this.time + SHOW_SECONDS });

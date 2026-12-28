@@ -3,6 +3,8 @@
 // No multiplayer, é exatamente isto que o cliente enviará ao servidor a cada
 // tick (por isso inclui os ângulos de visão absolutos).
 
+import type { SwitchRequest } from '../sim/Inventory';
+
 export interface MoveIntent {
   /** Lateral: -1 esquerda, +1 direita. */
   moveX: number;
@@ -16,8 +18,14 @@ export interface MoveIntent {
   fire: boolean;
   /** Pedido de recarga. Consumido pelo tick. */
   reload: boolean;
-  /** Botão de ação segurado (plantar / desarmar). */
+  /** Botão de ação segurado (plantar / desarmar / pegar arma do chão). */
   use: boolean;
+  /** Ação secundária neste tick: luneta (precisão) ou golpe forte (faca). Consumido pelo tick. */
+  alt: boolean;
+  /** Trocar de arma neste tick. Consumido pelo tick. */
+  switchTo: SwitchRequest | null;
+  /** Soltar a arma na mão. Consumido pelo tick. */
+  drop: boolean;
   /** Ângulos de visão absolutos (radianos). */
   yaw: number;
   pitch: number;
@@ -32,6 +40,9 @@ export const emptyIntent = (yaw = 0, pitch = 0): MoveIntent => ({
   fire: false,
   reload: false,
   use: false,
+  alt: false,
+  switchTo: null,
+  drop: false,
   yaw,
   pitch,
 });
@@ -42,9 +53,13 @@ export interface PressedActions {
   reload: boolean;
   /** Gatilho apertado neste intervalo, mesmo que já tenha sido solto. */
   fire: boolean;
+  alt: boolean;
+  drop: boolean;
+  /** Último pedido de troca de arma no intervalo. */
+  switchTo: SwitchRequest | null;
 }
 
-export const noPressed = (): PressedActions => ({ jump: false, reload: false, fire: false });
+export const noPressed = (): PressedActions => ({ jump: false, reload: false, fire: false, alt: false, drop: false, switchTo: null });
 
 /** Fonte de input (teclado/mouse, touch, futuramente gamepad). */
 export interface InputSource {

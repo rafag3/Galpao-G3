@@ -39,6 +39,8 @@ export interface RoundState {
   lastWinner: Team | null;
   lastReason: RoundEndReason | null;
   matchWinner: Team | null;
+  /** Segundos desde o fim da preparação (janela de compra). */
+  liveElapsed: number;
 }
 
 export interface RoundHost {
@@ -69,6 +71,7 @@ export class RoundSystem {
     lastWinner: null,
     lastReason: null,
     matchWinner: null,
+    liveElapsed: 0,
   };
   readonly bomb: BombState = {
     status: 'carried',
@@ -99,6 +102,10 @@ export class RoundSystem {
 
   /** Começa a rodada atual: posições, bomba e contadores. */
   startRound(): void {
+    // Fase antes das posições: a compra dos bots (feita ao reposicionar) já vê a preparação
+    this.state.phase = 'freeze';
+    this.state.timeLeft = ROUND.freezeSeconds;
+    this.state.liveElapsed = 0;
     this.host.resetPositions();
     const all = this.host.combatants();
     this.teamSize = {
@@ -116,6 +123,7 @@ export class RoundSystem {
     } satisfies Partial<BombState>);
     this.state.phase = 'freeze';
     this.state.timeLeft = ROUND.freezeSeconds;
+    this.state.liveElapsed = 0;
     this.events.push({ type: 'roundStart', round: this.state.round });
   }
 
@@ -183,7 +191,7 @@ export class RoundSystem {
         if (bomb.defuser !== defuser.id) bomb.defuseProgress = 0;
         bomb.defuser = defuser.id;
         freezeIntent(intents.get(defuser)!);
-        bomb.defuseProgress += dt / ROUND.defuseSeconds;
+        bomb.defuseProgress += dt / (defuser.defuseKit ? ROUND.defuseKitSeconds : ROUND.defuseSeconds);
         if (bomb.defuseProgress >= 1) {
           bomb.status = 'defused';
           this.events.push({ type: 'bombDefused', by: defuser.id });
@@ -219,6 +227,7 @@ export class RoundSystem {
       return;
     }
     if (st.phase !== 'live') return;
+    st.liveElapsed += dt;
 
     const all = this.host.combatants();
 
@@ -313,6 +322,29 @@ export class RoundSystem {
       st.phase = 'over';
       st.timeLeft = ROUND.postRoundSeconds;
     }
+  }
+
+  /** Compra aberta: na preparação e nos primeiros segundos da rodada. */
+  get buyOpen(): boolean {
+    const st = this.state;
+    return st.phase === 'freeze' || (st.phase === 'live' && st.liveElapsed < ROUND.buySeconds);
+  }
+
+  /** Segundos que ainda restam para comprar. */
+  get buyTimeLeft(): number {
+    const st = this.state;
+    if (st.phase === 'freeze') return st.timeLeft + ROUND.buySeconds;
+    return st.phase === 'live' ? Math.max(0, ROUND.buySeconds - st.liveElapsed) : 0;
+  }
+
+  /** O que a ação faz agora para `c`: plantar, desarmar ou nada (aí ela pega arma do chão). */
+  bombActionFor(c: Combatant): 'plant' | 'defuse' | null {
+    if (this.state.phase !== 'live' || !c.alive) return null;
+    const b = this.bomb;
+    const f = c.controller.state.feet;
+    if (b.status === 'carried' && b.carrier === c.id && inSite(this.sites, f)) return 'plant';
+    if (b.status === 'planted' && c.team === 'defense' && Math.hypot(f.x - b.position.x, f.z - b.position.z) < ROUND.defuseRange) return 'defuse';
+    return null;
   }
 
   private byId(id: EntityId | null): Combatant | undefined {

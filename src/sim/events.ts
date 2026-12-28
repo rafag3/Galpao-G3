@@ -5,13 +5,34 @@
 
 import type { Vec3 } from './math';
 
-export type HitPart = 'head' | 'body';
+export type HitPart = 'head' | 'body' | 'legs';
 export type EntityId = string;
 
 export type SimEvent =
-  | { type: 'shot'; shooter: EntityId; origin: Vec3; direction: Vec3 }
+  | { type: 'shot'; shooter: EntityId; origin: Vec3; direction: Vec3; weapon: string }
+  /** Golpe de faca (acertou ou não). Faca não faz barulho de tiro. */
+  | { type: 'melee'; shooter: EntityId; heavy: boolean; landed: boolean }
   | { type: 'impact'; point: Vec3; normal: Vec3; onEntity: boolean }
-  | { type: 'hit'; attacker: EntityId; victim: EntityId; part: HitPart; damage: number; killed: boolean }
+  | {
+      type: 'hit';
+      attacker: EntityId;
+      victim: EntityId;
+      part: HitPart;
+      damage: number;
+      killed: boolean;
+      /** Arma do atacante (lista de abates, sons). */
+      weapon?: string;
+      /** O colete ou o capacete segurou parte do dano. */
+      armored?: boolean;
+      /** Faca pelas costas. */
+      back?: boolean;
+    }
+  | { type: 'weaponSwitch'; id: EntityId; weapon: string }
+  | { type: 'weaponDrop'; id: EntityId; weapon: string; ground: number }
+  | { type: 'weaponPickup'; id: EntityId; weapon: string; ground: number }
+  | { type: 'purchase'; id: EntityId; item: string }
+  /** Dinheiro creditado (abate, fim de rodada, plantio). */
+  | { type: 'money'; id: EntityId; amount: number; reason: MoneyReason }
   | { type: 'dryFire'; shooter: EntityId }
   | { type: 'reloadStart'; shooter: EntityId; duration: number }
   | { type: 'reloadEnd'; shooter: EntityId }
@@ -29,6 +50,7 @@ export type SimEvent =
   | { type: 'matchEnd'; winner: 'attack' | 'defense' };
 
 export type RoundEndReason = 'elimination' | 'bomb' | 'defused' | 'time';
+export type MoneyReason = 'kill' | 'win' | 'loss' | 'plant' | 'defuse';
 
 export class EventQueue {
   private events: SimEvent[] = [];

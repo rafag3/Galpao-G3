@@ -85,11 +85,16 @@ export const BOT = {
 
 /** Regras de rodada (CS simplificado, tempos encurtados para celular). */
 export const ROUND = {
-  freezeSeconds: 3,
+  /** Preparação: tempo para comprar sem sair do lugar (no celular, 3 s não davam). */
+  freezeSeconds: 8,
+  /** Depois da preparação, ainda dá para comprar dentro da base por este tempo. */
+  buySeconds: 15,
   roundSeconds: 90,
   bombSeconds: 35,
   plantSeconds: 3,
   defuseSeconds: 5,
+  /** Desarme com o kit. */
+  defuseKitSeconds: 3,
   /** Distância máxima até a bomba para desarmar. */
   defuseRange: 1.6,
   /** Passar a menos disto de uma bomba caída a pega. */
@@ -162,4 +167,46 @@ export const SKILLS: Record<Difficulty, BotSkill> = {
     pauseSeconds: [0.25, 0.5],
     crouchChance: 0.6,
   },
+};
+
+/** Economia (dinheiro em $). Valores do Galpão G3, no espírito dos FPS táticos. */
+export const ECON = {
+  start: 800,
+  max: 16000,
+  win: { elimination: 3250, time: 3250, bomb: 3500, defused: 3500 },
+  /** Derrota: base + passo por derrota seguida, até o teto. */
+  lossBase: 1400,
+  lossStep: 500,
+  lossMax: 3400,
+  /** Ataque que plantou e perdeu ainda leva isto (cada um). */
+  plantTeamBonus: 800,
+  /** Quem plantou ou desarmou. */
+  objectivePersonal: 300,
+};
+
+/** Equipamento à venda além das armas. */
+export const GEAR = {
+  armor: { price: 650, name: 'Colete' },
+  armorHelmet: { price: 1000, name: 'Colete + capacete' },
+  kit: { price: 400, name: 'Kit de desarme' },
+};
+
+/** Armas no chão. */
+export const GROUND = {
+  /** Passar a menos disto pega a arma, se o slot estiver vazio. */
+  pickupRange: 1.0,
+  /** Segurar a ação a menos disto troca pela arma do mesmo slot. */
+  swapRange: 1.7,
+  /** Quem soltou não pega de volta sem querer logo em seguida. */
+  regrabSeconds: 1,
+  max: 16,
+};
+
+/** Passos: acima desta velocidade fazem barulho (devagar ou agachado é silencioso). */
+export const STEPS = {
+  minSpeed: 3.2,
+  /** Bots ouvem passos até aqui (tiros: `BOT.hearingDistance`). */
+  hearing: 11,
+  /** Distância entre passos. */
+  stride: 1.7,
 };

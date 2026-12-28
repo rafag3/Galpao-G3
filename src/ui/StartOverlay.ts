@@ -41,12 +41,19 @@ function controlsHtml(isTouch: boolean): string {
         ['Mirar', 'Arraste na metade direita'],
         ['Atirar', 'Segure Atirar; arrastar o dedo no botão também mira'],
         ['Plantar e desarmar', 'Segure o botão que aparece no site ou perto da bomba'],
+        ['Trocar de arma', 'Toque na arma da lista no alto, ou em Trocar para voltar à anterior'],
+        ['Faca e luneta', 'Golpe forte e Mira aparecem quando a arma tem'],
+        ['Arma no chão', 'Passe por cima para pegar; segure Pegar para trocar pela sua; Soltar larga'],
+        ['Comprar', 'Botão Comprar na base, no começo da rodada'],
         ['Agachar', 'Toque para alternar'],
       ]
     : [
         ['Andar e correr', 'WASD, Shift para correr'],
         ['Mirar e atirar', 'Mouse; clique atira, segurar é automático'],
-        ['Plantar e desarmar', 'Segure E'],
+        ['Plantar, desarmar, pegar arma', 'Segure E'],
+        ['Armas', '1 principal, 2 pistola, 3 faca, Q anterior, roda do mouse; G solta'],
+        ['Luneta e golpe forte', 'Botão direito'],
+        ['Comprar', 'B na base, no começo da rodada'],
         ['Agachar, pular, recarregar', 'C, Espaço, R'],
         ['Pausar', 'Esc'],
       ];
@@ -95,14 +102,17 @@ export class StartOverlay {
             </div>
             <div class="howto-side def">
               <h3>Como CT</h3>
-              <p>Impeça o plantio até o relógio zerar (${mins}:${secs}) ou elimine os TRs. Se a bomba for plantada, chegue nela e segure Desarmar por ${ROUND.defuseSeconds}&nbsp;s.</p>
+              <p>Impeça o plantio até o relógio zerar (${mins}:${secs}) ou elimine os TRs. Se a bomba for plantada, chegue nela e segure Desarmar por ${ROUND.defuseSeconds}&nbsp;s (${ROUND.defuseKitSeconds}&nbsp;s com o kit de desarme).</p>
             </div>
           </div>
           <h3>Controles</h3>
           <dl class="howto-controls">${controlsHtml(opts.isTouch)}</dl>
           <h3>Dicas</h3>
           <ul class="howto-tips">
-            <li>Um tiro na cabeça derruba; no corpo são três.</li>
+            <li>Todo mundo começa com faca e pistola. Abates, vitórias, derrotas seguidas e plantar dão dinheiro para comprar fuzil e colete na rodada seguinte.</li>
+            <li>Com o fuzil, um tiro na cabeça derruba quem está sem capacete; nas pernas o dano é menor. Faca pelas costas é bem mais forte.</li>
+            <li>Quem sobrevive à rodada fica com a arma; quem morre deixa a principal no chão.</li>
+            <li>Correndo, seus passos fazem barulho; devagar (joystick no meio do caminho) ou agachado você não é ouvido.</li>
             <li>Agachado você erra menos e fica menor, mas anda devagar.</li>
             <li>Parado, a mira assenta; correndo e pulando, os tiros se espalham.</li>
             <li>Quem morre volta na rodada seguinte.</li>

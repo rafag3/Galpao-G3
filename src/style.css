@@ -350,7 +350,7 @@ body.is-touch .death-screen { font-size: 16px; }
 .overlay.match-over h1 { font-size: 44px; }
 
 /* Menu aberto: esconde o HUD do jogo por trás dele */
-body.menu-open :is(.minimap, .hud-gear, .kill-feed, .ally-tags, .round-board, .bomb-chip, .round-alert, .round-banner, .use-progress, .hud-health, .hud-ammo, .touch-root, .crosshair, .hitmarker, .debug-hud, .death-screen) { visibility: hidden; }
+body.menu-open :is(.minimap, .hud-gear, .kill-feed, .ally-tags, .round-board, .bomb-chip, .round-alert, .round-banner, .use-progress, .hud-health, .hud-ammo, .touch-root, .crosshair, .hitmarker, .debug-hud, .death-screen, .hud-slots, .hud-money, .hud-buy, .hud-prompt, .scope-overlay, .buy-menu) { visibility: hidden; }
 .crosshair.dead { visibility: hidden; }
 
 /* Placar: o time do jogador ganha destaque */
@@ -656,3 +656,190 @@ body.menu-open :is(.minimap, .hud-gear, .kill-feed, .ally-tags, .round-board, .b
   .hud-gear { left: calc(130px + var(--safe-l)); }
   .kill-feed { top: calc(126px + var(--safe-t)); }
 }
+
+/* ---------------------------------------------------------- armas e compra */
+
+/* Botões novos do toque: troca rápida, luneta/golpe forte, soltar */
+.btn-switch { right: calc(30px + var(--safe-r)); bottom: calc(178px + var(--safe-b)); width: 58px; height: 58px; font-size: 11px; }
+.btn-alt { display: none; right: calc(206px + var(--safe-r)); bottom: calc(122px + var(--safe-b)); width: 62px; height: 62px; font-size: 11px; line-height: 1.1; }
+body.can-alt .btn-alt { display: block; }
+.btn-drop { display: none; right: calc(30px + var(--safe-r)); top: calc(118px + var(--safe-t)); width: 46px; height: 46px; font-size: 10px; }
+body.can-drop .btn-drop { display: block; }
+@media (max-height: 360px) {
+  .btn-switch { bottom: calc(164px + var(--safe-b)); width: 52px; height: 52px; }
+  .btn-drop { top: calc(108px + var(--safe-t)); }
+}
+
+/* Faca: sem munição no cartão */
+.hud-ammo.melee .ammo-nums { display: none; }
+
+/* Lista de armas por slot (tocar troca no celular; no PC mostra as teclas) */
+.hud-slots {
+  position: absolute;
+  right: calc(24px + var(--safe-r));
+  bottom: calc(92px + var(--safe-b));
+  display: flex;
+  gap: 4px;
+  z-index: 5;
+}
+body.is-touch .hud-slots { bottom: auto; top: calc(72px + var(--safe-t)); right: calc(84px + var(--safe-r)); }
+.hud-slots .slot {
+  position: relative;
+  width: 52px;
+  height: 34px;
+  padding: 4px 6px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--muted);
+  pointer-events: auto;
+  touch-action: none;
+}
+.hud-slots .slot svg { display: block; width: 100%; height: 100%; fill: currentColor; }
+.hud-slots .slot.on { color: var(--text); border-color: var(--orange); }
+.hud-slots .slot-key { position: absolute; left: 3px; top: 1px; font-size: 9px; font-weight: 700; }
+body.is-touch .hud-slots .slot-key { display: none; }
+
+/* Dinheiro */
+.hud-money {
+  position: absolute;
+  right: calc(24px + var(--safe-r));
+  bottom: calc(132px + var(--safe-b));
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--panel);
+  color: #9be37a;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none !important;
+  z-index: 5;
+}
+body.is-touch .hud-money { bottom: auto; top: calc(48px + var(--safe-t)); right: calc(168px + var(--safe-r)); }
+
+/* Colete ao lado da vida */
+.armor-value { display: inline-flex; align-items: center; gap: 3px; font-size: 13px; font-weight: 700; color: #8fbcff; }
+.armor-value svg { width: 11px; height: 13px; fill: currentColor; }
+.hud-health { grid-template-columns: auto 1fr auto auto; }
+
+/* Aviso de pegar arma do chão */
+.hud-prompt {
+  display: none;
+  position: absolute;
+  left: 50%;
+  top: 58%;
+  transform: translateX(-50%);
+  padding: 3px 10px;
+  border-radius: 6px;
+  background: var(--panel);
+  font-size: 13px;
+  font-weight: 700;
+  pointer-events: none !important;
+  z-index: 5;
+}
+.hud-prompt.show { display: block; }
+body.is-touch .hud-prompt { top: 52%; }
+
+/* Luneta: tela preta com o círculo e a cruz fina */
+.scope-overlay {
+  display: none;
+  position: absolute;
+  inset: 0;
+  pointer-events: none !important;
+  z-index: 2;
+  background:
+    linear-gradient(#000, #000) center / 100% 1px no-repeat,
+    linear-gradient(#000, #000) center / 1px 100% no-repeat,
+    radial-gradient(circle at center, transparent 0 44vmin, rgba(0, 0, 0, 0.85) 44.3vmin, #000 46vmin);
+}
+.scope-overlay.show { display: block; }
+.crosshair.scoped { visibility: hidden; }
+
+/* Botão Comprar (aparece na base, na janela de compra) */
+.hud-buy {
+  display: none;
+  position: absolute;
+  right: calc(24px + var(--safe-r));
+  bottom: calc(166px + var(--safe-b));
+  padding: 8px 14px;
+  border: 2px solid #9be37a;
+  border-radius: 8px;
+  background: rgba(16, 19, 23, 0.8);
+  color: #9be37a;
+  font: 800 13px system-ui, sans-serif;
+  touch-action: none;
+  z-index: 6;
+}
+body.can-buy .hud-buy { display: block; }
+body.is-touch .hud-buy { bottom: auto; top: calc(10px + var(--safe-t)); right: calc(168px + var(--safe-r)); padding: 6px 12px; }
+
+/* Menu de compra */
+.buy-menu { position: absolute; inset: 0; z-index: 20; display: grid; place-items: center; background: rgba(0, 0, 0, 0.35); }
+.buy-menu[hidden] { display: none; }
+.buy-panel {
+  position: relative;
+  width: min(960px, calc(100vw - 24px - var(--safe-l) - var(--safe-r)));
+  max-height: calc(var(--app-h, 100dvh) - 20px);
+  overflow: auto;
+  padding: 10px 12px 12px;
+  border-radius: 12px;
+  background: rgba(14, 17, 21, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+.buy-panel header { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+.buy-panel header strong { font-size: 17px; }
+.buy-money { color: #9be37a; font-weight: 800; font-variant-numeric: tabular-nums; }
+.buy-time { color: var(--muted); font-size: 12px; }
+.buy-rebuy, .buy-close {
+  padding: 7px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+  font: 700 12px system-ui, sans-serif;
+}
+.buy-rebuy { margin-left: auto; }
+.buy-groups { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.buy-groups h3 { margin: 0 0 4px; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.buy-groups section { display: grid; align-content: start; gap: 6px; }
+.buy-item {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 2px 6px;
+  min-height: 56px;
+  padding: 6px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text);
+  text-align: left;
+  font: 600 12px system-ui, sans-serif;
+  touch-action: none;
+}
+.buy-item svg { grid-column: 1 / -1; width: 64px; height: 18px; fill: currentColor; }
+.buy-item .bi-price { color: #9be37a; font-weight: 800; }
+.buy-item .bi-note { grid-column: 1 / -1; font-size: 10px; color: var(--muted); }
+.buy-item:disabled { opacity: 0.4; }
+.buy-item.owned { opacity: 1; border-color: var(--orange); }
+.buy-item.owned .bi-price::after { content: ' ✓'; }
+.buy-toast {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  transform: translateX(-50%);
+  padding: 5px 12px;
+  border-radius: 6px;
+  background: #b3261e;
+  font-weight: 700;
+  font-size: 12px;
+  opacity: 0;
+  transition: opacity 0.2s;
+  pointer-events: none;
+}
+.buy-toast.show { opacity: 1; }
+@media (max-height: 430px) {
+  .buy-item { min-height: 46px; padding: 4px 6px; }
+  .buy-item svg { height: 14px; }
+}
+
+.kf-weapon { font-size: 9px; font-weight: 700; color: var(--muted); }

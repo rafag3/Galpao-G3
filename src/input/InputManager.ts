@@ -1,5 +1,6 @@
 // Junta todas as fontes de input num único MoveIntent por tick.
 
+import type { SwitchRequest } from '../sim/Inventory';
 import { emptyIntent, type InputSource, type MoveIntent } from './InputIntents';
 
 export class InputManager {
@@ -7,6 +8,9 @@ export class InputManager {
   private jumpLatched = false;
   private reloadLatched = false;
   private fireLatched = false;
+  private altLatched = false;
+  private dropLatched = false;
+  private switchLatched: SwitchRequest | null = null;
 
   add(source: InputSource): void {
     this.sources.push(source);
@@ -34,12 +38,16 @@ export class InputManager {
       this.jumpLatched ||= p.jump;
       this.reloadLatched ||= p.reload;
       this.fireLatched ||= p.fire;
+      this.altLatched ||= p.alt;
+      this.dropLatched ||= p.drop;
+      if (p.switchTo) this.switchLatched = p.switchTo;
     }
   }
 
   /** Descarta ações pendentes (ao pausar, por exemplo). */
   clearLatched(): void {
-    this.jumpLatched = this.reloadLatched = this.fireLatched = false;
+    this.jumpLatched = this.reloadLatched = this.fireLatched = this.altLatched = this.dropLatched = false;
+    this.switchLatched = null;
   }
 
   /** Intent para UM tick de simulação, com a visão atual do jogador. */
@@ -52,6 +60,9 @@ export class InputManager {
     intent.reload = this.reloadLatched;
     // Toque mais curto que um tick ainda dispara
     intent.fire ||= this.fireLatched;
+    intent.alt = this.altLatched;
+    intent.drop = this.dropLatched;
+    intent.switchTo = this.switchLatched;
     this.clearLatched();
     return intent;
   }

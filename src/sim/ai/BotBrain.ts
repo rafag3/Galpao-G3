@@ -52,6 +52,8 @@ export interface TeamMemory {
 export interface Noise {
   origin: Vec3;
   source: EntityId;
+  /** Até onde se ouve (padrão: `BOT.hearingDistance`, o de um tiro). */
+  radius?: number;
 }
 
 export interface BotContext {
@@ -75,6 +77,7 @@ const dist2 = (a: Point2, b: Point2) => Math.hypot(a.x - b.x, a.z - b.z);
 
 export class BotBrain {
   state: BotState = 'toGoal';
+  private triggerPulse = false;
   /** Visão atual do bot (o que vai no intent). */
   yaw = 0;
   pitch = 0;
@@ -202,7 +205,7 @@ export class BotBrain {
       for (const n of ctx.noises) {
         const enemy = ctx.enemies.some((e) => e.id === n.source);
         const feet = self.controller.state.feet;
-        if (enemy && Math.hypot(n.origin.x - feet.x, n.origin.z - feet.z) < BOT.hearingDistance) {
+        if (enemy && Math.hypot(n.origin.x - feet.x, n.origin.z - feet.z) < (n.radius ?? BOT.hearingDistance)) {
           this.lastKnown = { x: n.origin.x, y: 0, z: n.origin.z };
           team.lastKnown = this.lastKnown;
           team.at = time;
@@ -367,6 +370,11 @@ export class BotBrain {
     intent.pitch = this.pitch;
     intent.jump = this.wantJump;
     this.wantJump = false;
+    // Arma semiautomática (pistola, escopeta): aperta e solta o gatilho
+    if (intent.fire && !weapon.def.automatic) {
+      this.triggerPulse = !this.triggerPulse;
+      intent.fire = this.triggerPulse;
+    }
     return intent;
   }
 

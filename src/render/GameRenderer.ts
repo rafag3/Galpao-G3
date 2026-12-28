@@ -21,6 +21,7 @@ import { buildMapDetails } from './art/MapDetails';
 import { quatFromEuler, type Vec3 } from '../sim/math';
 import type { TargetState } from '../sim/TargetSystem';
 import { BombView } from './BombView';
+import { GroundWeaponViews } from './GroundWeaponViews';
 import { CombatantViews } from './CombatantViews';
 import { ImpactDecals } from './ImpactDecals';
 import { buildSiteSigns } from './SiteSigns';
@@ -45,6 +46,7 @@ export class GameRenderer {
   readonly impacts: ImpactDecals;
   readonly combatants: CombatantViews;
   readonly bomb: BombView;
+  readonly ground: GroundWeaponViews;
   private readonly shadows: ShadowGenerator | null;
 
   /**
@@ -143,6 +145,7 @@ export class GameRenderer {
     this.impacts = new ImpactDecals(scene);
     this.combatants = new CombatantViews(scene, this.quality === 'high', shadows ? (m) => this.castShadow(m) : undefined);
     this.bomb = new BombView(scene);
+    this.ground = new GroundWeaponViews(scene);
     this.viewModel = new ViewModel(scene, this.camera);
     scene.setRenderingAutoClearDepthStencil(1, true);
   }
@@ -187,8 +190,12 @@ export class GameRenderer {
     mesh.receiveShadows = true;
   }
 
-  /** Atualiza câmera e desenha um frame. */
-  render(eye: Vec3, yaw: number, pitch: number): void {
+  /** Campo de visão normal (sem luneta). */
+  static readonly FOV = 1.2;
+
+  /** Atualiza câmera e desenha um frame. @param fov campo de visão (luneta usa menor) */
+  render(eye: Vec3, yaw: number, pitch: number, fov = GameRenderer.FOV): void {
+    if (this.camera.fov !== fov) this.camera.fov = fov;
     this.camera.position.set(eye.x, eye.y, eye.z);
     this.camera.rotation.set(pitch, yaw, 0);
     this.scene.render();

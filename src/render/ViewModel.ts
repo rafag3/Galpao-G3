@@ -56,6 +56,23 @@ const smooth = (a: number, b: number, t: number) => {
   return x * x * (3 - 2 * x);
 };
 
+/** Um modelo de arma em primeira pessoa e onde ficam suas peças. */
+interface GunModel {
+  node: TransformNode;
+  /** Ponta do cano no espaço da arma (clarão). */
+  muzzle: Vector3;
+  /** Posição de descanso em relação à câmera. */
+  base: Vector3;
+  /** Mão esquerda; null = só a direita (faca). */
+  left: Vector3 | null;
+  /** Carregador animado na recarga (null: o do modelo não se separa). */
+  mag: Mesh | null;
+  magPos: Vector3;
+  /** Janela de ejeção (null: sem cápsula, como a escopeta de bomba e a faca). */
+  shell: Vector3 | null;
+  flashScale: number;
+}
+
 interface Shell {
   mesh: Mesh;
   vel: Vector3;
@@ -68,16 +85,21 @@ export class ViewModel {
   private readonly root: TransformNode;
   private readonly gun: TransformNode;
   private readonly mag: Mesh;
-  private readonly procGun: TransformNode;
-  /** Armas carregadas de .glb, por lado (TR: AK, CT: M4). */
-  private readonly models = new Map<Team, TransformNode>();
-  private readonly muzzles = new Map<Team, Vector3>();
+  /** Modelos por id de arma (ver `weapons.ts`). */
+  private readonly guns = new Map<string, GunModel>();
+  private current!: GunModel;
+  private weaponId = '';
   /** Posição de descanso da mão esquerda (muda com o modelo da arma). */
   private leftBase = LEFT_HAND_POS.clone();
   /** Posição de descanso da arma em relação à câmera. */
   private base = BASE.clone();
   /** De onde saem as cápsulas (janela de ejeção, à direita da culatra). */
-  private shellOrigin = new Vector3(0.035, 0.02, 0.06);
+  private shellOrigin: Vector3 | null = new Vector3(0.035, 0.02, 0.06);
+  /** Golpe de faca em andamento (1 → 0) e se é o forte. */
+  private swing = 0;
+  private swingHeavy = false;
+  private swingSide = 1;
+  private mats!: Record<'polymer' | 'metal' | 'rail' | 'wood' | 'steel' | 'tan', StandardMaterial>;
   private readonly leftHand: TransformNode;
   private readonly flash: Mesh;
   /** Luz do disparo: acende só a arma e as mãos (luz restrita, barata). */
@@ -105,11 +127,19 @@ export class ViewModel {
     const sleeve = this.material('vm-sleeve', team === 'attack' ? W.sleeveAttack() : W.sleeveDefense(), 0.03);
     this.sleeve = sleeve;
     this.team = team;
+    this.mats = {
+      polymer,
+      metal,
+      rail,
+      wood: this.material('vm-wood', W.wood(), 0.25),
+      steel: this.material('vm-steel', W.steel(), 0.7),
+      tan: this.material('vm-tan', W.polymerTan(), 0.08),
+    };
 
     // ---- Fuzil (eixo +Z = cano). Medidas em metros. Peças com quinas
     // arredondadas: o reflexo corre pelas bordas como em peça moldada/usinada.
     // Fuzil feito por código: reserva caso o modelo .glb não carregue
-    const proc = (this.procGun = new TransformNode('vm-proc', scene));
+    const proc = new TransformNode('vm-proc', scene);
     proc.parent = this.gun;
     this.group(proc, polymer, [
       [0.054, 0.064, 0.25, 0, -0.012, 0.31], // guarda-mão
@@ -223,6 +253,212 @@ export class ViewModel {
       m.setEnabled(false);
       this.shells.push({ mesh: m, vel: Vector3.Zero(), life: 0 });
     }
+
+    // ---- Modelos de cada arma (o fuzil de código vale para o Fuzil Leve e de reserva)
+    const procModel: GunModel = {
+      node: proc,
+      muzzle: new Vector3(0, 0, MUZZLE_Z),
+      base: BASE.clone(),
+      left: LEFT_HAND_POS.clone(),
+      mag: this.mag,
+      magPos: MAG_POS.clone(),
+      shell: new Vector3(0.035, 0.02, 0.06),
+      flashScale: 1,
+    };
+    for (const id of ['rifleLight', 'rifle762', 'rifle556']) this.guns.set(id, procModel);
+    this.guns.set('pistol', this.buildPistol(false));
+    this.guns.set('heavyPistol', this.buildPistol(true));
+    this.guns.set('smg', this.buildSmg());
+    this.guns.set('shotgun', this.buildShotgun());
+    this.guns.set('sniper', this.buildSniper());
+    this.guns.set('knife', this.buildKnife());
+    this.setWeapon('rifleLight');
+  }
+
+  // ------------------------------------------------------- armas de código
+  // Todas com a empunhadura no mesmo ponto (onde a mão direita fecha), para a
+  // mão e o antebraço servirem a qualquer arma. Eixo +Z = cano.
+
+  /** Nó da arma + nó no quadro da empunhadura (para a coronha da pistola, cabo da faca). */
+  private gunNode(name: string): { node: TransformNode; grip: TransformNode } {
+    const node = new TransformNode(`vm-${name}`, this.scene);
+    node.parent = this.gun;
+    node.setEnabled(false);
+    const grip = new TransformNode(`vm-${name}-grip`, this.scene);
+    grip.parent = node;
+    grip.position.set(0, -0.085, -0.075);
+    grip.rotation.x = -0.35;
+    return { node, grip };
+  }
+
+  private buildPistol(heavy: boolean): GunModel {
+    const { node, grip } = this.gunNode(heavy ? 'heavy' : 'pistol');
+    const k = heavy ? 1.18 : 1;
+    const slide = heavy ? this.mats.steel : this.mats.metal;
+    const len = 0.19 * k;
+    this.group(node, slide, [
+      [0.03 * k, 0.034 * k, len, 0, -0.006, len / 2 - 0.08], // ferrolho
+      [0.006, 0.008, 0.008, 0, 0.014 * k, len - 0.085], // massa de mira
+      [0.022, 0.008, 0.01, 0, 0.014 * k, -0.07], // alça de mira
+    ]);
+    this.group(node, this.mats.polymer, [
+      [0.028 * k, 0.02, 0.15 * k, 0, -0.033, 0.0], // armação
+      [0.006, 0.026, 0.04, 0, -0.055, -0.01], // guarda-mato
+    ]);
+    this.group(grip, this.mats.polymer, [[0.032 * k, 0.1, 0.05, 0, 0, 0]]); // empunhadura
+    this.cylinders(node, this.mats.metal, [[0.012 * k, 0.03, 0, -0.006, len - 0.075]]);
+    const mag = roundedBox('pmag', { width: 0.026, height: 0.03, depth: 0.04, radius: 0.004, uvScale: 8 }, this.scene);
+    mag.material = this.mats.metal;
+    this.attach(mag, grip);
+    mag.position.set(0, -0.055, 0);
+    return {
+      node,
+      muzzle: new Vector3(0, -0.006, len - 0.055),
+      base: new Vector3(0.1, -0.11, 0.34),
+      left: new Vector3(-0.04, -0.105, -0.06),
+      mag,
+      magPos: new Vector3(0, -0.055, 0),
+      shell: new Vector3(0.025, 0.01, 0.0),
+      flashScale: heavy ? 0.9 : 0.6,
+    };
+  }
+
+  private buildSmg(): GunModel {
+    const { node } = this.gunNode('smg');
+    this.group(node, this.mats.tan, [
+      [0.05, 0.062, 0.26, 0, -0.004, 0.03], // caixa
+      [0.045, 0.05, 0.11, 0, -0.01, 0.2], // guarda-mão curto
+    ]);
+    this.group(node, this.mats.metal, [
+      [0.012, 0.012, 0.22, 0.018, -0.02, -0.2], // coronha retrátil (haste)
+      [0.012, 0.012, 0.22, -0.018, -0.02, -0.2],
+      [0.05, 0.07, 0.014, 0, -0.03, -0.31], // soleira
+      [0.03, 0.12, 0.042, 0, -0.1, 0.07, 0.1], // carregador reto
+      [0.006, 0.026, 0.045, 0, -0.055, -0.02], // guarda-mato
+    ]);
+    this.group(node, this.mats.rail, [[0.024, 0.01, 0.24, 0, 0.033, 0.05]]);
+    this.cylinders(node, this.mats.metal, [
+      [0.016, 0.08, 0, 0, 0.29], // cano
+      [0.03, 0.03, 0, 0.055, 0.02], // mira holográfica (tubo curto)
+    ]);
+    this.group(node, this.mats.polymer, [[0.038, 0.1, 0.048, 0, -0.085, -0.075, -0.35]]); // empunhadura
+    return {
+      node,
+      muzzle: new Vector3(0, 0, 0.34),
+      base: new Vector3(0.15, -0.125, 0.27),
+      left: new Vector3(-0.005, -0.045, 0.2),
+      mag: null,
+      magPos: MAG_POS.clone(),
+      shell: new Vector3(0.03, 0.02, 0.06),
+      flashScale: 0.75,
+    };
+  }
+
+  private buildShotgun(): GunModel {
+    const { node } = this.gunNode('shotgun');
+    this.group(node, this.mats.metal, [[0.05, 0.062, 0.2, 0, 0, 0.03]]); // caixa
+    this.group(node, this.mats.wood, [
+      [0.046, 0.05, 0.15, 0, -0.03, 0.31], // telha (bomba)
+      [0.042, 0.07, 0.22, 0, -0.03, -0.2, 0.12], // coronha
+      [0.046, 0.1, 0.03, 0, -0.05, -0.32], // soleira
+    ]);
+    this.group(node, this.mats.polymer, [[0.038, 0.1, 0.048, 0, -0.085, -0.075, -0.35]]);
+    this.cylinders(node, this.mats.metal, [
+      [0.024, 0.52, 0, 0.012, 0.4], // cano
+      [0.022, 0.36, 0, -0.022, 0.33], // tubo do carregador
+    ]);
+    return {
+      node,
+      muzzle: new Vector3(0, 0.012, 0.67),
+      base: new Vector3(0.15, -0.12, 0.22),
+      left: new Vector3(-0.005, -0.06, 0.31),
+      mag: null,
+      magPos: MAG_POS.clone(),
+      shell: null,
+      flashScale: 1.4,
+    };
+  }
+
+  private buildSniper(): GunModel {
+    const { node } = this.gunNode('sniper');
+    this.group(node, this.mats.tan, [
+      [0.05, 0.065, 0.3, 0, -0.01, 0.12], // caixa e guarda-mão
+      [0.044, 0.08, 0.26, 0, -0.035, -0.22, 0.08], // coronha
+      [0.048, 0.11, 0.03, 0, -0.05, -0.35], // soleira
+    ]);
+    this.group(node, this.mats.metal, [
+      [0.028, 0.07, 0.05, 0, -0.075, 0.07], // carregador
+      [0.012, 0.012, 0.035, 0.034, 0.012, -0.03], // alavanca do ferrolho
+      [0.016, 0.028, 0.012, 0, 0.05, -0.04], // anéis da luneta
+      [0.016, 0.028, 0.012, 0, 0.05, 0.12],
+    ]);
+    this.group(node, this.mats.polymer, [[0.038, 0.1, 0.048, 0, -0.085, -0.075, -0.35]]);
+    this.cylinders(node, this.mats.metal, [
+      [0.022, 0.56, 0, 0, 0.55], // cano pesado
+      [0.032, 0.05, 0, 0, 0.83], // freio de boca
+      [0.044, 0.3, 0, 0.075, 0.04], // luneta
+      [0.054, 0.06, 0, 0.075, 0.2], // objetiva
+      [0.05, 0.05, 0, 0.075, -0.12], // ocular
+    ]);
+    return {
+      node,
+      muzzle: new Vector3(0, 0, 0.86),
+      base: new Vector3(0.15, -0.14, 0.2),
+      left: new Vector3(-0.005, -0.06, 0.25),
+      mag: null,
+      magPos: MAG_POS.clone(),
+      shell: new Vector3(0.035, 0.02, 0.0),
+      flashScale: 1.3,
+    };
+  }
+
+  private buildKnife(): GunModel {
+    const { node, grip } = this.gunNode('knife');
+    // Faca na mão fechada, lâmina para a frente e um pouco para cima
+    const k = new TransformNode('vm-knife-blade', this.scene);
+    k.parent = grip;
+    k.rotation.x = 1.25;
+    this.group(grip, this.mats.polymer, [[0.026, 0.11, 0.032, 0, -0.005, 0]]); // cabo
+    this.group(k, this.mats.metal, [[0.012, 0.016, 0.07, 0, 0.0, 0.02]]); // guarda
+    this.group(k, this.mats.steel, [
+      [0.006, 0.03, 0.17, 0, 0.004, 0.13], // lâmina
+      [0.005, 0.016, 0.04, 0, -0.002, 0.225, -0.25], // ponta
+    ]);
+    return {
+      node,
+      muzzle: new Vector3(0, 0, 0.3),
+      base: new Vector3(0.17, -0.16, 0.3),
+      left: null,
+      mag: null,
+      magPos: MAG_POS.clone(),
+      shell: null,
+      flashScale: 0,
+    };
+  }
+
+  /** Mostra a arma `id` (troca, compra, pegar do chão). */
+  setWeapon(id: string): void {
+    if (id === this.weaponId) return;
+    const g = this.guns.get(id) ?? this.guns.get('rifleLight')!;
+    this.weaponId = id;
+    for (const m of new Set(this.guns.values())) m.node.setEnabled(m === g);
+    this.current = g;
+    this.base = g.base.clone();
+    this.shellOrigin = g.shell;
+    this.leftHand.setEnabled(!!g.left);
+    if (g.left) {
+      this.leftBase = g.left.clone();
+      this.leftHand.position.copyFrom(this.leftBase);
+    }
+    this.flash.position.set(g.muzzle.x, g.muzzle.y, g.muzzle.z + 0.05);
+    this.swing = 0;
+  }
+
+  /** Golpe de faca (animação). */
+  onMelee(heavy: boolean): void {
+    this.swing = 1;
+    this.swingHeavy = heavy;
+    this.swingSide = -this.swingSide;
   }
 
   // ------------------------------------------------------------ construção
@@ -232,50 +468,48 @@ export class ViewModel {
    * ausente), fica o fuzil feito por código: o jogo não depende dos arquivos.
    */
   async loadModels(): Promise<void> {
-    const files: [Team, string][] = [
-      ['attack', 'models/vm_ak.glb'],
-      ['defense', 'models/vm_ar.glb'],
+    const files: [string, string][] = [
+      ['rifle762', 'models/vm_ak.glb'],
+      ['rifle556', 'models/vm_ar.glb'],
     ];
     try {
-      for (const [team, url] of files) {
+      for (const [id, url] of files) {
         const c = await loadModel(this.scene, url, {}, 0.06, true);
-        const slot = new TransformNode(`vm-glb-${team}`, this.scene);
+        const slot = new TransformNode(`vm-glb-${id}`, this.scene);
         slot.parent = this.gun;
         slot.position.copyFrom(GLB_ORIGIN);
         slot.rotation.y = Math.PI; // glTF aponta o cano para -Z; aqui o cano vai para +Z
-        const inst = c.instantiateModelsToScene((n) => `vm-${team}-${n}`, false, { doNotInstantiate: true });
+        const inst = c.instantiateModelsToScene((n) => `vm-${id}-${n}`, false, { doNotInstantiate: true });
         for (const r of inst.rootNodes) r.parent = slot;
         for (const m of slot.getChildMeshes()) this.attach(m as Mesh, m.parent as TransformNode);
         // Ponta do cano: nó "Muzzle" do arquivo (coordenadas glTF → espaço da arma)
         const muzzle = slot.getDescendants(false).find((n) => n.name.endsWith('Muzzle')) as TransformNode | undefined;
         const m = muzzle?.position ?? new Vector3(0, 0.19, -0.6);
-        this.muzzles.set(team, GLB_ORIGIN.add(new Vector3(m.x, m.y, -m.z)));
-        this.models.set(team, slot);
+        slot.setEnabled(false);
+        this.guns.set(id, {
+          node: slot,
+          muzzle: GLB_ORIGIN.add(new Vector3(m.x, m.y, -m.z)),
+          base: GLB_BASE.clone(),
+          left: GLB_LEFT_HAND.clone(),
+          mag: null,
+          magPos: MAG_POS.clone(),
+          // Janela de ejeção dos modelos: lado direito da culatra, na altura do cano
+          shell: GLB_ORIGIN.add(new Vector3(0.035, 0.13, 0.06)),
+          flashScale: 1,
+        });
       }
-      this.procGun.setEnabled(false);
-      this.leftBase = GLB_LEFT_HAND.clone();
-      this.base = GLB_BASE.clone();
-      // Janela de ejeção dos modelos: lado direito da culatra, na altura do cano
-      this.shellOrigin = GLB_ORIGIN.add(new Vector3(0.035, 0.13, 0.06));
-      this.leftHand.position.copyFrom(this.leftBase);
-      this.applyTeamGun();
+      const id = this.weaponId;
+      this.weaponId = '';
+      this.setWeapon(id);
     } catch (err) {
       console.warn('Modelos de arma indisponíveis; usando o fuzil feito por código.', err);
     }
   }
 
-  /** Mostra a arma do lado atual e põe o clarão na ponta do cano dela. */
-  private applyTeamGun(): void {
-    for (const [team, node] of this.models) node.setEnabled(team === this.team);
-    const tip = this.muzzles.get(this.team);
-    if (tip) this.flash.position.set(tip.x, tip.y, tip.z + 0.05);
-  }
-
-  /** Troca a manga do uniforme e a arma (intervalo ou lado escolhido no menu). */
+  /** Troca a manga do uniforme (intervalo ou lado escolhido no menu). */
   setTeam(team: Team): void {
     if (team === this.team) return;
     this.team = team;
-    this.applyTeamGun();
     const old = this.sleeve;
     this.sleeve = this.material('vm-sleeve', team === 'attack' ? W.sleeveAttack() : W.sleeveDefense(), 0.03);
     for (const m of this.scene.meshes) if (m.material === old) m.material = this.sleeve;
@@ -402,15 +636,39 @@ export class ViewModel {
 
   // ------------------------------------------------------------------ uso
 
+  private visible = true;
+
   setVisible(v: boolean): void {
+    this.visible = v;
     this.root.setEnabled(v);
+  }
+
+  /** Faca: golpe rápido corta de lado; o forte vai para a frente. */
+  private animateSwing(dt: number): void {
+    if (this.swing <= 0) return;
+    this.swing = Math.max(0, this.swing - dt * (this.swingHeavy ? 2.2 : 3.6));
+    const t = 1 - this.swing; // 0 → 1
+    const arc = Math.sin(t * Math.PI); // vai e volta
+    if (this.swingHeavy) {
+      this.gun.position.set(-0.03 * arc, 0.02 * arc, 0.16 * smooth(0, 0.35, t) * (1 - smooth(0.5, 1, t)));
+      this.gun.rotation.set(-0.5 * arc, -0.15 * arc, 0.2 * arc);
+    } else {
+      const side = this.swingSide;
+      this.gun.position.set(-0.08 * arc * side, 0.03 * arc, 0.05 * arc);
+      this.gun.rotation.set(-0.2 * arc, (0.9 * t - 0.45) * side * arc * 2, 0.7 * arc * side);
+    }
+    if (this.swing <= 0) {
+      this.gun.position.setAll(0);
+      this.gun.rotation.setAll(0);
+    }
   }
 
   onShot(): void {
     this.kick = 1;
     this.flashTimer = 0.05;
     this.flash.rotation.z = Math.random() * Math.PI;
-    this.flash.scaling.setAll(0.75 + Math.random() * 0.5);
+    this.flash.scaling.setAll((0.75 + Math.random() * 0.5) * this.current.flashScale);
+    if (!this.shellOrigin) return;
 
     // Cápsula sai pela direita, para cima e um pouco para trás
     const s = this.shells[this.nextShell];
@@ -422,9 +680,15 @@ export class ViewModel {
     s.life = 0.7;
   }
 
-  /** @param speedNorm velocidade horizontal / velocidade de corrida (0..1) */
-  update(dt: number, weapon: WeaponState, speedNorm: number, grounded: boolean): void {
+  /**
+   * @param speedNorm velocidade horizontal / velocidade de corrida (0..1)
+   * @param deploy 0 → 1 enquanto saca a arma
+   */
+  update(dt: number, weapon: WeaponState, speedNorm: number, grounded: boolean, deploy = 1): void {
     this.time += dt;
+    this.setWeapon(weapon.def.id);
+    // Com a luneta, a arma sai da tela (a tela vira a mira da luneta)
+    this.root.setEnabled(this.visible && !weapon.scoped);
     this.kick *= Math.exp(-dt * 16);
     this.flashTimer -= dt;
     this.flash.setEnabled(this.flashTimer > 0);
@@ -439,9 +703,13 @@ export class ViewModel {
       this.base.y - Math.abs(Math.cos(this.bobPhase)) * 0.01 * bob + breathe,
       this.base.z - 0.04 * this.kick,
     );
-    this.root.rotation.set(BASE_PITCH - 0.08 * this.kick, BASE_YAW + Math.sin(this.bobPhase) * 0.01 * bob, 0);
+    // Sacando: a arma sobe de baixo da tela girando um pouco
+    const d = 1 - smooth(0, 1, deploy);
+    this.root.position.y -= 0.22 * d;
+    this.root.rotation.set(BASE_PITCH - 0.08 * this.kick + 0.6 * d, BASE_YAW + Math.sin(this.bobPhase) * 0.01 * bob, -0.3 * d);
+    this.animateSwing(dt);
 
-    this.animateReload(weapon.reloading ? weapon.reloadProgress : 0);
+    if (this.swing <= 0) this.animateReload(weapon.reloading ? weapon.reloadProgress : 0);
 
     for (const s of this.shells) {
       if (s.life <= 0) continue;
@@ -469,13 +737,18 @@ export class ViewModel {
 
     // Pente velho cai; o novo sobe de baixo até quase encaixar e então trava
     const off = p === 0 ? 0 : p < 0.33 ? -0.4 * drop : -0.3 * (1 - bring) - 0.035 * (1 - seat);
-    this.mag.position.set(MAG_POS.x, MAG_POS.y + off, MAG_POS.z);
-    this.mag.rotation.x = 0.1 + (p < 0.33 ? 0.5 * drop : 0.3 * (1 - bring));
-    this.mag.setEnabled(!(p > 0.3 && p < 0.38)); // troca de pente fora da tela
+    const g = this.current;
+    const mp = g.magPos;
+    if (g.mag) {
+      g.mag.position.set(mp.x, mp.y + off, mp.z);
+      g.mag.rotation.x = (g.mag === this.mag ? 0.1 : 0) + (p < 0.33 ? 0.5 * drop : 0.3 * (1 - bring));
+      g.mag.setEnabled(!(p > 0.3 && p < 0.38)); // troca de pente fora da tela
+    }
+    if (!g.left) return;
 
     // Mão esquerda acompanha o pente entre soltar e encaixar
     const reach = smooth(0.1, 0.22, p) * (1 - smooth(0.7, 0.84, p));
-    const target = new Vector3(MAG_POS.x - 0.01, this.mag.position.y - 0.05, MAG_POS.z - 0.01);
+    const target = new Vector3(mp.x - 0.01, mp.y + off - 0.05, mp.z - 0.01);
     Vector3.LerpToRef(this.leftBase, target, reach, this.leftHand.position);
     this.leftHand.rotation.set(0.6 * reach, 0, 0.4 * reach);
   }
