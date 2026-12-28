@@ -67,6 +67,8 @@ export interface BotContext {
   team: TeamMemory;
   noises: readonly Noise[];
   rng: Rng;
+  /** Fumaça entre dois pontos (bloqueia a visão). */
+  smoke?: (a: Vec3, b: Vec3) => boolean;
 }
 
 const wrap = (a: number) => {
@@ -78,6 +80,13 @@ const dist2 = (a: Point2, b: Point2) => Math.hypot(a.x - b.x, a.z - b.z);
 export class BotBrain {
   state: BotState = 'toGoal';
   private triggerPulse = false;
+  /** Arma no chão que vale buscar (posta pela GameSim quando o bot está sem arma principal). */
+  pickup: Point2 | null = null;
+  /** Arremesso de granada em andamento (no último ponto conhecido do inimigo). */
+  private throwing: { target: Vec3; until: number; flash: boolean; count: number } | null = null;
+  private lastThrowAt = -99;
+  private lookAwayUntil = 0;
+  private lookAwayYaw = 0;
   /** Visão atual do bot (o que vai no intent). */
   yaw = 0;
   pitch = 0;
@@ -163,6 +172,12 @@ export class BotBrain {
     const { time, dt, team, self } = ctx;
     this.visionTimer -= dt;
 
+    // Cego pela granada de luz: não enxerga ninguém até passar
+    if (self.blindUntil > time) {
+      this.visible = false;
+      this.target = null;
+      return;
+    }
     if (this.visionTimer <= 0) {
       this.visionTimer = BOT.visionInterval;
       const wasVisible = this.visible;
@@ -228,7 +243,8 @@ export class BotBrain {
     const off = Math.abs(wrap(Math.atan2(dx, dz) - this.yaw));
     if (off > BOT.halfFov && d > BOT.proximitySense) return null;
 
-    return sightPoint(ctx.physics, ctx.hits, ctx.self, enemy);
+    const p = sightPoint(ctx.physics, ctx.hits, ctx.self, enemy);
+    return p && ctx.smoke?.(ctx.self.controller.eyePosition(), p) ? null : p;
   }
 
   // ------------------------------------------------------------------ decisão
@@ -286,6 +302,9 @@ export class BotBrain {
     const { time, dt, self } = ctx;
     const intent = emptyIntent(this.yaw, this.pitch);
     const weapon = self.weapon.state;
+    // Sem principal e com uma arma por perto: desvia para pegar (não larga plantio/desarme)
+    if (this.state === 'hold' && this.pickup && !this.objective.use) this.state = 'toGoal';
+    if (this.throwGrenade(ctx, intent)) return this.finish(ctx, intent, this.throwYaw, this.throwPitch);
     let desiredYaw = this.yaw;
     let desiredPitch = 0;
 
@@ -336,7 +355,11 @@ export class BotBrain {
       case 'chase':
       case 'toGoal': {
         const goal =
-          this.state === 'chase' && this.lastKnown ? { x: this.lastKnown.x, z: this.lastKnown.z } : this.objective.point;
+          this.state === 'chase' && this.lastKnown
+            ? { x: this.lastKnown.x, z: this.lastKnown.z }
+            : this.pickup && !this.objective.use
+              ? this.pickup
+              : this.objective.point;
         const dir = this.follow(ctx, goal);
         if (dir) {
           desiredYaw = Math.atan2(dir.x, dir.z);
@@ -362,6 +385,57 @@ export class BotBrain {
       }
     }
 
+    return this.finish(ctx, intent, desiredYaw, desiredPitch);
+  }
+
+  private throwYaw = 0;
+  private throwPitch = 0;
+
+  /**
+   * Granada no inimigo que sumiu de vista: perseguindo, a 7-22 m do último
+   * ponto conhecido, uma vez a cada 10 s no máximo. Saca, mira em arco e joga.
+   * Depois de uma de luz, vira de costas para não se cegar.
+   */
+  private throwGrenade(ctx: BotContext, intent: MoveIntent): boolean {
+    const { time, self } = ctx;
+    const inv = self.inventory;
+    const feet = self.controller.state.feet;
+    if (!this.throwing) {
+      if (this.state !== 'chase' || this.visible || !this.lastKnown || inv.grenadeCount === 0 || time - this.lastThrowAt < 10) return false;
+      const d = dist2(feet, this.lastKnown);
+      if (d < 7 || d > 22 || ctx.rng.next() > 0.03) return false;
+      const g = inv.slots.grenade?.state.def.grenade;
+      if (!g || g === 'smoke') return false;
+      this.throwing = { target: { ...this.lastKnown }, until: time + 2.5, flash: g === 'flash', count: inv.grenadeCount };
+    }
+    const t = this.throwing;
+    if (inv.grenadeCount < t.count || time > t.until || this.visible) {
+      // Jogou (ou desistiu): volta à arma
+      if (inv.grenadeCount < t.count) {
+        this.lastThrowAt = time;
+        if (t.flash) {
+          this.lookAwayUntil = time + 1.8;
+          this.lookAwayYaw = wrap(this.yaw + Math.PI);
+        }
+      } else if (inv.active === 'grenade') intent.switchTo = inv.slots.primary ? 'primary' : 'secondary';
+      this.throwing = null;
+      return false;
+    }
+    if (inv.active !== 'grenade') intent.switchTo = 'grenade';
+    const d = dist2(feet, t.target);
+    this.throwYaw = Math.atan2(t.target.x - feet.x, t.target.z - feet.z);
+    // Arco: mais longe, mira mais alto (pitch negativo = para cima)
+    this.throwPitch = -0.12 - 0.3 * Math.min(1, d / 22);
+    const aimed = Math.abs(wrap(this.throwYaw - this.yaw)) < 0.08 && Math.abs(this.throwPitch - this.pitch) < 0.08;
+    intent.fire = inv.active === 'grenade' && inv.ready && aimed;
+    return true;
+  }
+
+  /** Giro limitado, pulo e gatilho das semiautomáticas: fim de todo `act`. */
+  private finish(ctx: BotContext, intent: MoveIntent, desiredYaw: number, desiredPitch: number): MoveIntent {
+    const { time, dt, self } = ctx;
+    const weapon = self.weapon.state;
+    if (time < this.lookAwayUntil && this.state !== 'combat') desiredYaw = this.lookAwayYaw;
     // Giro com velocidade limitada: o bot não "teleporta" a mira
     const maxTurn = this.skill.turnSpeed * dt;
     this.yaw = wrap(this.yaw + clamp(wrap(desiredYaw - this.yaw), -maxTurn, maxTurn));

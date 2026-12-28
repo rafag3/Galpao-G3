@@ -37,6 +37,7 @@ const SHAPES: Record<WeaponKind, [number, number, number, number, number, number
     [0.03, 0.03, 0.1, 0, 0, -0.1],
   ],
   knife: [[0.02, 0.01, 0.3, 0, 0, 0]],
+  grenade: [[0.07, 0.07, 0.1, 0, 0, 0]],
 };
 
 export class GroundWeaponViews {

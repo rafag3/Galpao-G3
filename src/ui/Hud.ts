@@ -11,10 +11,11 @@ export const WEAPON_ICONS: Record<WeaponKind, string> = {
   shotgun: '<svg viewBox="0 0 64 20" aria-hidden="true"><path d="M2 9l9-3h12v-1h38v3H31v2h14v2H29l-3 1h-5l-2 4h-5l2-4h-3L4 13z"/></svg>',
   sniper: '<svg viewBox="0 0 64 20" aria-hidden="true"><path d="M1 9l8-2h10l1-3h14l1 3h28v2H36l-2 2h-6l-2 6h-4l2-6h-4l-3 2H9l-8 1z"/></svg>',
   pistol: '<svg viewBox="0 0 64 20" aria-hidden="true"><path d="M18 4h28v6H34l-1 2h-5l-3 7h-6l3-9h-4z"/></svg>',
+  grenade: '<svg viewBox="0 0 64 20" aria-hidden="true"><path d="M30 6h4V3h6v2h-4v1h2a7 7 0 1 1-8 0zM26 4h5v2h-5z"/></svg>',
   knife: '<svg viewBox="0 0 64 20" aria-hidden="true"><path d="M8 9h14l2-2h3v6h-3l-2-2H8zM27 8h18c6 0 12 1 16 3l-16 2H27z"/></svg>',
 };
 
-const SLOT_KEYS: Record<WeaponSlot, string> = { primary: '1', secondary: '2', melee: '3' };
+const SLOT_KEYS: Record<WeaponSlot, string> = { primary: '1', secondary: '2', melee: '3', grenade: '4' };
 
 export interface HudLoadout {
   slots: { slot: WeaponSlot; def: WeaponDef }[];
@@ -52,6 +53,8 @@ export class Hud {
   private lastLoadout = '';
   private lastDef: WeaponDef | null = null;
   private readonly prompt: HTMLDivElement;
+  private readonly flash: HTMLDivElement;
+  private readonly smoke: HTMLDivElement;
 
   /** @param onSlot toque num slot da lista de armas (celular) */
   constructor(parent: HTMLElement, onSlot?: (slot: WeaponSlot) => void) {
@@ -87,6 +90,8 @@ export class Hud {
     this.money = div('hud-money');
     this.scope = div('scope-overlay');
     this.prompt = div('hud-prompt');
+    this.flash = div('flash-overlay');
+    this.smoke = div('smoke-overlay');
 
     this.health = div('hud-health');
     this.healthValue = document.createElement('span');
@@ -102,7 +107,7 @@ export class Hud {
     this.vignette = div('hurt-vignette');
     this.death = div('death-screen');
 
-    parent.append(this.scope, this.vignette, this.crosshair, this.hitmarker, this.ammo, this.slots, this.money, this.prompt, this.health, this.death);
+    parent.append(this.smoke, this.flash, this.scope, this.vignette, this.crosshair, this.hitmarker, this.ammo, this.slots, this.money, this.prompt, this.health, this.death);
   }
 
   /** Vida, placar pessoal e tela de morte (`respawnIn` < 0 = modo rodadas). */
@@ -177,6 +182,15 @@ export class Hud {
     this.armor.hidden = l.armor <= 0;
     // Escudo (colete); com capacete, escudo com faixa no topo
     this.armor.innerHTML = `<svg viewBox="0 0 12 14" aria-label="${l.helmet ? 'colete e capacete' : 'colete'}"><path d="M6 0l6 2v5c0 4-3 6-6 7-3-1-6-3-6-7V2z"/>${l.helmet ? '<path d="M1 2.4L6 .6l5 1.8v1.6L6 2.3 1 4z" fill="#ffd24a"/>' : ''}</svg>${l.armor}`;
+  }
+
+  /**
+   * Cegueira (0..1, a tela fica branca e vai clareando) e quanto o olho está
+   * dentro da fumaça (0..1, tela cinza).
+   */
+  setVision(blind: number, smoke: number): void {
+    this.flash.style.opacity = blind > 0.01 ? String(Math.min(1, blind).toFixed(3)) : '0';
+    this.smoke.style.opacity = smoke > 0.01 ? String((Math.min(1, smoke) * 0.92).toFixed(3)) : '0';
   }
 
   /** Aviso curto no centro, abaixo da mira (ex.: "E: pegar Fuzil 5.56"). */

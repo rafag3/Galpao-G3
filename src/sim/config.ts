@@ -200,6 +200,8 @@ export const GROUND = {
   /** Quem soltou não pega de volta sem querer logo em seguida. */
   regrabSeconds: 1,
   max: 16,
+  /** Bot sem arma principal desvia até esta distância para pegar uma. */
+  botSeek: 14,
 };
 
 /** Passos: acima desta velocidade fazem barulho (devagar ou agachado é silencioso). */

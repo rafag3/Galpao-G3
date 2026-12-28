@@ -5,7 +5,7 @@
 import type { Team } from '../sim/Combatant';
 import { GEAR } from '../sim/config';
 import type { BuyItem, BuyResult } from '../sim/GameSim';
-import { HEAVY_PISTOL, PISTOL, RIFLE_556, RIFLE_762, RIFLE_LIGHT, SHOTGUN, SMG, SNIPER, type WeaponDef } from '../sim/weapons';
+import { FLASHBANG, HE_GRENADE, HEAVY_PISTOL, PISTOL, RIFLE_556, RIFLE_762, RIFLE_LIGHT, SHOTGUN, SMG, SMOKE_GRENADE, SNIPER, type WeaponDef } from '../sim/weapons';
 import { WEAPON_ICONS } from './Hud';
 
 interface Entry {
@@ -24,6 +24,7 @@ const GROUPS: { title: string; items: Entry[] }[] = [
   { title: 'Curta distância', items: [w(SMG, 'rápida, boa andando'), w(SHOTGUN, 'só de perto')] },
   { title: 'Fuzis', items: [w(RIFLE_LIGHT, 'barato'), w(RIFLE_762, 'só TR'), w(RIFLE_556, 'só CT')] },
   { title: 'Precisão', items: [w(SNIPER, 'luneta, 1 tiro no corpo')] },
+  { title: 'Granadas', items: [w(HE_GRENADE, 'dano em área'), w(FLASHBANG, 'cega, até 2'), w(SMOKE_GRENADE, 'tapa a visão')] },
   {
     title: 'Equipamento',
     items: [

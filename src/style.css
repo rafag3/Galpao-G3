@@ -798,7 +798,7 @@ body.is-touch .hud-buy { bottom: auto; top: calc(14px + var(--safe-t)); right: c
   font: 700 12px system-ui, sans-serif;
 }
 .buy-rebuy { margin-left: auto; }
-.buy-groups { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.buy-groups { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
 .buy-groups h3 { margin: 0 0 4px; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
 .buy-groups section { display: grid; align-content: start; gap: 6px; }
 .buy-item {
@@ -843,3 +843,8 @@ body.is-touch .hud-buy { bottom: auto; top: calc(14px + var(--safe-t)); right: c
 }
 
 .kf-weapon { font-size: 9px; font-weight: 700; color: var(--muted); }
+
+/* Cegueira da granada de luz e o cinza de dentro da fumaça */
+.flash-overlay, .smoke-overlay { position: absolute; inset: 0; pointer-events: none !important; opacity: 0; z-index: 9; }
+.flash-overlay { background: #fff; }
+.smoke-overlay { background: rgb(150, 153, 158); z-index: 8; }

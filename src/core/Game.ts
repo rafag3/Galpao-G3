@@ -244,7 +244,8 @@ export class Game {
   /** Itens que o jogador já tem (botões da compra ficam marcados). */
   private owned(): Set<string> {
     const h = this.sim.human;
-    const out = new Set<string>(h.inventory.list().map((x) => x.def.id));
+    const out = new Set<string>(h.inventory.list().filter((x) => !x.def.grenade).map((x) => x.def.id));
+    for (const g of GameSim.grenadeItems) if (h.inventory.grenades[g.grenade!] >= (g.carryMax ?? 1)) out.add(g.id);
     if (h.armor >= 100) out.add('armor');
     if (h.armor >= 100 && h.helmet) out.add('armorHelmet');
     if (h.defuseKit) out.add('kit');
@@ -416,6 +417,25 @@ export class Game {
       case 'purchase':
         if (mine(e.id)) this.sound.buy();
         break;
+      case 'grenadeThrow':
+        if (mine(e.by)) {
+          this.renderer.viewModel.onThrow();
+          this.sound.grenadeThrow();
+        } else {
+          const c = this.sim.find(e.by);
+          if (c) this.sound.grenadeThrow(this.spatial(c.controller.eyePosition(), 3, 0.6));
+        }
+        break;
+      case 'grenadeBounce':
+        this.sound.grenadeBounce(this.spatial(e.position, 4, 0.6));
+        break;
+      case 'grenadeDetonate':
+        this.renderer.grenades.burst(e.grenade, e.position);
+        this.sound.grenadeDetonate(e.grenade, this.spatial(e.position, e.grenade === 'smoke' ? 4 : 10));
+        break;
+      case 'flashed':
+        if (mine(e.id)) this.sound.ringing(e.seconds);
+        break;
       case 'weaponDrop':
       case 'money':
         break;
@@ -525,6 +545,17 @@ export class Game {
     this.renderer.viewModel.setVisible(human.alive);
     this.renderer.viewModel.update(dt, w, speedNorm, p.grounded, human.inventory.deployProgress);
     this.renderer.ground.update(this.sim.ground);
+    this.renderer.grenades.update(dt, this.sim.grenades.flying, this.sim.grenades.smokes, this.sim.time);
+    // Cegueira (cai devagar no fim) e cinza dentro da fumaça
+    const blindLeft = human.alive ? human.blindUntil - this.sim.time : 0;
+    const blind = blindLeft > 0 ? Math.min(1, blindLeft / Math.max(0.8, Math.min(1.6, human.blindTotal * 0.5))) : 0;
+    let inSmoke = 0;
+    for (const sm of this.sim.grenades.smokes) {
+      const d = Math.hypot(eye.x - sm.position.x, (eye.y - sm.position.y - 1.2) * 1.6, eye.z - sm.position.z);
+      const grow = Math.min(1, (this.sim.time - sm.startedAt) / 1.2) * Math.min(1, (sm.until - this.sim.time) / 2.5);
+      inSmoke = Math.max(inSmoke, clamp((3.6 * grow - d) / 1.4, 0, 1));
+    }
+    this.hud?.setVision(blind, inSmoke);
     // Luneta: campo de visão estreito (a mira também fica mais lenta, ver acima)
     const fov = w.scoped && w.def.scope && human.alive ? w.def.scope.fov : GameRenderer.FOV;
     // O recuo desloca a câmera junto com a mira dos tiros
@@ -541,7 +572,7 @@ export class Game {
     });
     this.touch?.setAltLabel(w.def.melee ? 'Golpe forte' : 'Mira');
     document.body.classList.toggle('can-alt', human.alive && (!!w.def.scope || !!w.def.melee));
-    document.body.classList.toggle('can-drop', human.alive && w.def.slot !== 'melee');
+    document.body.classList.toggle('can-drop', human.alive && w.def.slot !== 'melee' && w.def.slot !== 'grenade');
     this.hud?.updateStatus(
       dt,
       human.health,

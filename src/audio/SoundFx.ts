@@ -234,6 +234,48 @@ export class SoundFx {
     }
   }
 
+  /** Granada saindo da mão (pino + zunido). */
+  grenadeThrow(sp: Spatial = NEAR): void {
+    if (!this.ctx || sp.gain < 0.02) return;
+    const t = this.ctx.currentTime;
+    const dest = this.out(sp, 0.05);
+    this.burst(dest, t, 0.25, 0.03, 'bandpass', 3400, { q: 6 });
+    this.burst(dest, t + 0.08, 0.3, 0.2, 'bandpass', 700, { sweepTo: 1800, q: 1.5 });
+  }
+
+  /** Granada batendo no chão ou na parede. */
+  grenadeBounce(sp: Spatial): void {
+    if (!this.ctx || sp.gain < 0.03) return;
+    const t = this.ctx.currentTime;
+    const dest = this.out(sp, 0.15);
+    this.tone('triangle', 1900 + Math.random() * 500, 0.18, 0.05, t, undefined, dest);
+    this.burst(dest, t, 0.25, 0.04, 'bandpass', 900, { q: 3 });
+  }
+
+  /** Detonação: explosiva (estrondo), luz (estalo seco) ou fumaça (chiado longo). */
+  grenadeDetonate(type: 'he' | 'flash' | 'smoke', sp: Spatial): void {
+    const ctx = this.ctx;
+    if (!ctx || sp.gain < 0.01) return;
+    const t = ctx.currentTime;
+    const dest = this.out(sp, type === 'smoke' ? 0.1 : 0.7);
+    if (type === 'he') {
+      this.burst(dest, t, 1, 0.7, 'lowpass', 2600, { sweepTo: 150, rate: 0.45, offset: 0 });
+      this.burst(dest, t, 0.6, 0.02, 'highpass', 3000);
+      this.tone('sine', 85, 0.9, 0.55, t, 32, dest);
+    } else if (type === 'flash') {
+      this.burst(dest, t, 1, 0.012, 'highpass', 2500);
+      this.burst(dest, t, 0.8, 0.25, 'lowpass', 6000, { sweepTo: 700 });
+    } else {
+      this.burst(dest, t, 0.35, 2.4, 'highpass', 2200, { sweepTo: 5000, rate: 0.5 });
+    }
+  }
+
+  /** Zumbido depois de ser cegado pela granada de luz. */
+  ringing(seconds: number): void {
+    if (!this.ctx) return;
+    this.tone('sine', 3800, 0.12, Math.max(0.5, seconds), this.ctx.currentTime + 0.05);
+  }
+
   /** Trocar de arma: dois cliques metálicos. */
   switchWeapon(): void {
     if (!this.ctx) return;

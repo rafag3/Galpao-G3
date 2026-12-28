@@ -272,6 +272,9 @@ export class ViewModel {
     this.guns.set('shotgun', this.buildShotgun());
     this.guns.set('sniper', this.buildSniper());
     this.guns.set('knife', this.buildKnife());
+    this.guns.set('heGrenade', this.buildGrenade('he'));
+    this.guns.set('flashbang', this.buildGrenade('flash'));
+    this.guns.set('smokeGrenade', this.buildGrenade('smoke'));
     this.setWeapon('rifleLight');
   }
 
@@ -434,6 +437,37 @@ export class ViewModel {
       shell: null,
       flashScale: 0,
     };
+  }
+
+  /** Granada na mão direita: corpo, alavanca e o pino (cores por tipo). */
+  private buildGrenade(type: 'he' | 'flash' | 'smoke'): GunModel {
+    const { node, grip } = this.gunNode(`gren-${type}`);
+    const body = new StandardMaterial(`vm-gren-${type}`, this.scene);
+    body.diffuseColor = Color3.FromHexString(type === 'he' ? '#45583a' : type === 'flash' ? '#a7adb3' : '#58606b');
+    body.specularColor = new Color3(0.3, 0.3, 0.3);
+    body.emissiveColor = new Color3(0.07, 0.07, 0.07);
+    this.cylinders(grip, body, [[type === 'he' ? 0.062 : 0.05, type === 'he' ? 0.07 : 0.1, 0, 0.06, 0]]);
+    this.group(grip, this.mats.metal, [
+      [0.03, 0.02, 0.03, 0, 0.11, 0], // espoleta
+      [0.012, 0.07, 0.02, -0.022, 0.09, 0.0, 0, 0, 0.2], // alavanca
+    ]);
+    this.cylinders(grip, this.mats.steel, [[0.022, 0.004, 0.02, 0.125, 0.0]]); // argola do pino
+    return {
+      node,
+      muzzle: new Vector3(0, 0, 0.1),
+      base: new Vector3(0.17, -0.05, 0.46),
+      left: null,
+      mag: null,
+      magPos: MAG_POS.clone(),
+      shell: null,
+      flashScale: 0,
+    };
+  }
+
+  /** Arremesso da granada (animação: o braço vai para trás e solta). */
+  onThrow(): void {
+    this.swing = 1;
+    this.swingHeavy = true;
   }
 
   /** Mostra a arma `id` (troca, compra, pegar do chão). */

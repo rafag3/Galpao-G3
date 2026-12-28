@@ -22,6 +22,7 @@ import { quatFromEuler, type Vec3 } from '../sim/math';
 import type { TargetState } from '../sim/TargetSystem';
 import { BombView } from './BombView';
 import { GroundWeaponViews } from './GroundWeaponViews';
+import { GrenadeViews } from './GrenadeViews';
 import { CombatantViews } from './CombatantViews';
 import { ImpactDecals } from './ImpactDecals';
 import { buildSiteSigns } from './SiteSigns';
@@ -47,6 +48,7 @@ export class GameRenderer {
   readonly combatants: CombatantViews;
   readonly bomb: BombView;
   readonly ground: GroundWeaponViews;
+  readonly grenades: GrenadeViews;
   private readonly shadows: ShadowGenerator | null;
 
   /**
@@ -146,6 +148,7 @@ export class GameRenderer {
     this.combatants = new CombatantViews(scene, this.quality === 'high', shadows ? (m) => this.castShadow(m) : undefined);
     this.bomb = new BombView(scene);
     this.ground = new GroundWeaponViews(scene);
+    this.grenades = new GrenadeViews(scene);
     this.viewModel = new ViewModel(scene, this.camera);
     scene.setRenderingAutoClearDepthStencil(1, true);
   }

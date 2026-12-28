@@ -136,10 +136,19 @@ describe('arma', () => {
     expect(sim.weapon.state.recoilPitch).toBe(0);
   });
 
-  it('caixas bloqueiam o tiro até o alvo escondido', () => {
+  it('fuzil atravessa o caixote perdendo dano; a pistola não atravessa', () => {
     const sim = newSim();
-    const ev = ticks(sim, 1, { ...aimAt(sim, -3.4, 0.6, 8.5), fire: true }); // alvo atrás das caixas
-    expect(ev.find((e) => e.type === 'hit')).toBeUndefined();
-    expect(ev.find((e) => e.type === 'impact')).toMatchObject({ onEntity: false });
+    const aim = aimAt(sim, -3.4, 0.6, 8.5); // alvo atrás das caixas
+    const ev = ticks(sim, 1, { ...aim, fire: true });
+    const hit = ev.find((e) => e.type === 'hit');
+    expect(hit).toBeDefined();
+    expect(hit && hit.type === 'hit' && hit.damage).toBeLessThan(RIFLE.damage * 0.5);
+
+    const sim2 = newSim();
+    ticks(sim2, seconds(1), { switchTo: 'secondary' });
+    ticks(sim2, seconds(1), {});
+    const ev2 = ticks(sim2, 1, { ...aimAt(sim2, -3.4, 0.6, 8.5), fire: true });
+    expect(ev2.find((e) => e.type === 'hit')).toBeUndefined();
+    expect(ev2.find((e) => e.type === 'impact')).toMatchObject({ onEntity: false });
   });
 });

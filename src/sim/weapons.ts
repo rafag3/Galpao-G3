@@ -6,8 +6,9 @@
 
 import type { Team } from './Combatant';
 
-export type WeaponSlot = 'primary' | 'secondary' | 'melee';
-export type WeaponKind = 'rifle' | 'smg' | 'shotgun' | 'sniper' | 'pistol' | 'knife';
+export type WeaponSlot = 'primary' | 'secondary' | 'melee' | 'grenade';
+export type WeaponKind = 'rifle' | 'smg' | 'shotgun' | 'sniper' | 'pistol' | 'knife' | 'grenade';
+export type GrenadeType = 'he' | 'flash' | 'smoke';
 
 export interface MeleeAttack {
   damage: number;
@@ -43,6 +44,11 @@ export interface WeaponDef {
   falloff: number;
   /** Projéteis por disparo (escopeta). */
   pellets: number;
+  /**
+   * Quanto material o tiro atravessa (m de madeira de caixote). Atravessar
+   * gasta: o dano cai na proporção do que foi usado. 0 = não atravessa.
+   */
+  penetration: number;
   reloadTime: number;
   /** Tempo para sacar a arma (não atira enquanto isso). */
   deployTime: number;
@@ -84,6 +90,9 @@ export interface WeaponDef {
   };
   /** Luneta: campo de visão com zoom e dispersão extra sem ela. */
   scope?: { fov: number; unscopedSpread: number };
+  /** Granada: tipo (o efeito fica em `Grenades.ts`) e quantas se carrega. */
+  grenade?: GrenadeType;
+  carryMax?: number;
   /** Faca: golpe rápido (gatilho) e forte (ação secundária). */
   melee?: { range: number; light: MeleeAttack; heavy: MeleeAttack };
 }
@@ -109,6 +118,7 @@ export const RIFLE_762: WeaponDef = {
   armorPen: 0.78,
   falloff: 1,
   pellets: 1,
+  penetration: 1.0,
   reloadTime: 2.2,
   deployTime: 0.9,
   speed: 0.96,
@@ -121,6 +131,7 @@ export const RIFLE_556: WeaponDef = {
   ...RIFLE_762,
   id: 'rifle556',
   name: 'Fuzil 5.56',
+  penetration: 0.9,
   short: '5.56',
   price: 3000,
   team: 'defense',
@@ -137,6 +148,7 @@ export const RIFLE_LIGHT: WeaponDef = {
   ...RIFLE_762,
   id: 'rifleLight',
   name: 'Fuzil Leve',
+  penetration: 0.8,
   short: 'Leve',
   price: 1900,
   team: undefined,
@@ -164,6 +176,7 @@ export const SMG: WeaponDef = {
   fireInterval: 0.085,
   damage: 27,
   armorPen: 0.6,
+  penetration: 0.45,
   falloff: 0.85,
   reloadTime: 2.1,
   deployTime: 0.7,
@@ -190,6 +203,7 @@ export const SHOTGUN: WeaponDef = {
   damage: 22,
   headshotMultiplier: 2,
   armorPen: 0.75,
+  penetration: 0.15,
   falloff: 0.45,
   pellets: 9,
   reloadTime: 2.8,
@@ -216,6 +230,7 @@ export const SNIPER: WeaponDef = {
   damage: 115,
   headshotMultiplier: 4,
   armorPen: 0.97,
+  penetration: 2.0,
   falloff: 1,
   reloadTime: 3.4,
   deployTime: 1.1,
@@ -244,6 +259,7 @@ export const PISTOL: WeaponDef = {
   damage: 28,
   headshotMultiplier: 4,
   armorPen: 0.47,
+  penetration: 0.35,
   falloff: 0.88,
   reloadTime: 2.1,
   deployTime: 0.45,
@@ -264,6 +280,7 @@ export const HEAVY_PISTOL: WeaponDef = {
   fireInterval: 0.26,
   damage: 60,
   armorPen: 0.93,
+  penetration: 0.75,
   falloff: 0.82,
   reloadTime: 2.2,
   deployTime: 0.55,
@@ -288,6 +305,7 @@ export const KNIFE: WeaponDef = {
   damage: 40,
   headshotMultiplier: 1,
   armorPen: 0.85,
+  penetration: 0,
   falloff: 1,
   deployTime: 0.35,
   speed: 1.1,
@@ -301,10 +319,36 @@ export const KNIFE: WeaponDef = {
   },
 };
 
+const grenadeBase: WeaponDef = {
+  ...PISTOL,
+  slot: 'grenade',
+  kind: 'grenade',
+  killReward: 300,
+  magSize: 1,
+  reserve: 0,
+  fireInterval: 0.9,
+  automatic: false,
+  damage: 0,
+  headshotMultiplier: 1,
+  armorPen: 0.5,
+  falloff: 1,
+  penetration: 0,
+  deployTime: 0.5,
+  speed: 1.04,
+  range: 0,
+  spread: { base: 0, moving: 0, air: 0, crouchMultiplier: 1, fromRecoil: 0 },
+  recoil: { pitchPerShot: 0, yawJitter: 0, maxPitch: 0, recoveryPerSec: 1, recoveryDelay: 0 },
+};
+
+export const HE_GRENADE: WeaponDef = { ...grenadeBase, id: 'heGrenade', name: 'Granada', short: 'Granada', price: 300, grenade: 'he', carryMax: 1 };
+export const FLASHBANG: WeaponDef = { ...grenadeBase, id: 'flashbang', name: 'Granada de luz', short: 'Luz', price: 200, grenade: 'flash', carryMax: 2 };
+export const SMOKE_GRENADE: WeaponDef = { ...grenadeBase, id: 'smokeGrenade', name: 'Fumaça', short: 'Fumaça', price: 300, grenade: 'smoke', carryMax: 1 };
+export const GRENADES: readonly WeaponDef[] = [HE_GRENADE, FLASHBANG, SMOKE_GRENADE];
+
 /** Compatibilidade: o fuzil original (hoje o 7.62 do ataque). */
 export const RIFLE = RIFLE_762;
 
-export const WEAPONS: readonly WeaponDef[] = [PISTOL, HEAVY_PISTOL, SMG, SHOTGUN, RIFLE_LIGHT, RIFLE_762, RIFLE_556, SNIPER, KNIFE];
+export const WEAPONS: readonly WeaponDef[] = [PISTOL, HEAVY_PISTOL, SMG, SHOTGUN, RIFLE_LIGHT, RIFLE_762, RIFLE_556, SNIPER, KNIFE, HE_GRENADE, FLASHBANG, SMOKE_GRENADE];
 
 export const weaponById = (id: string): WeaponDef | undefined => WEAPONS.find((w) => w.id === id);
 

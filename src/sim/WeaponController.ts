@@ -9,6 +9,7 @@ import { PhysicsWorld, RAPIER } from './PhysicsWorld';
 import type { PlayerState } from './PlayerController';
 import { Rng } from './rng';
 import type { WeaponDef } from './weapons';
+import type { BlockKind } from '../level/LevelData';
 
 export interface WeaponState {
   def: WeaponDef;
@@ -38,6 +39,12 @@ export interface DamageInfo {
   melee?: { front: number; back: number };
 }
 
+/**
+ * Quanto cada metro de material gasta da penetração da arma. Caixote e
+ * mureta são finos/macios; parede, pilar, contêiner e caminhão não passam.
+ */
+const PEN_FACTOR: Partial<Record<BlockKind, number>> = { crate: 0.4 };
+
 /** Multiplicador por parte do corpo (cabeça vem da arma). */
 export const LEG_MULTIPLIER = 0.75;
 
@@ -49,6 +56,8 @@ export function viewDirection(yaw: number, pitch: number): Vec3 {
 
 export class WeaponController {
   readonly state: WeaponState;
+  /** Granada: quem cria o projétil (a GameSim). */
+  throwHook?: (def: WeaponDef, eye: Vec3, dir: Vec3) => void;
   private cooldown = 0;
   private reloadTimer = 0;
   private triggerWasDown = false;
@@ -192,6 +201,14 @@ export class WeaponController {
   private fire(player: PlayerState, eye: Vec3, exclude: RAPIER.Collider): void {
     const s = this.state;
     const def = s.def;
+    if (def.grenade) {
+      // Arremesso: a mira é a direção; sem dispersão nem recuo
+      s.mag--;
+      s.shotsFired++;
+      s.sinceLastShot = 0;
+      this.throwHook?.(def, eye, viewDirection(player.yaw, player.pitch));
+      return;
+    }
 
     // Dispersão: ponto aleatório num disco com raio = spread
     const spread = this.currentSpread(player);
@@ -262,18 +279,54 @@ export class WeaponController {
     collect?: (hit: HitInfo, damage: number) => void,
     silent = false,
   ): boolean {
-    const ray = new RAPIER.Ray(eye, dir);
-    const hit = this.physics.world.castRayAndGetNormal(ray, range, true, undefined, undefined, exclude);
-    if (!hit) return false;
-    const t = hit.timeOfImpact;
-    const point = { x: eye.x + dir.x * t, y: eye.y + dir.y * t, z: eye.z + dir.z * t };
-    const info = this.hits.resolve(hit.collider, point);
-    if (!silent || info) this.events.push({ type: 'impact', point, normal: { ...hit.normal }, onEntity: !!info });
-    if (!info) return false;
-    const damage = damageOf(info.part, t);
-    if (collect) collect(info, damage);
-    else this.applyDamage(info, { damage, def: this.state.def, direction: dir });
-    return true;
+    let from = eye;
+    let left = range;
+    let travelled = 0;
+    let mult = 1;
+    let pen = this.state.def.penetration;
+    for (let layer = 0; layer < 3; layer++) {
+      const ray = new RAPIER.Ray(from, dir);
+      const hit = this.physics.world.castRayAndGetNormal(ray, left, true, undefined, undefined, exclude);
+      if (!hit) return false;
+      const t = hit.timeOfImpact;
+      const point = { x: from.x + dir.x * t, y: from.y + dir.y * t, z: from.z + dir.z * t };
+      const info = this.hits.resolve(hit.collider, point);
+      if (!silent || info) this.events.push({ type: 'impact', point, normal: { ...hit.normal }, onEntity: !!info });
+      if (info) {
+        const damage = damageOf(info.part, travelled + t) * mult;
+        if (collect) collect(info, damage);
+        else this.applyDamage(info, { damage, def: this.state.def, direction: dir });
+        return true;
+      }
+      // Atravessa material fino: caixote, mureta (madeira conta menos que metal)
+      const factor = PEN_FACTOR[this.physics.kinds.get(hit.collider.handle) ?? 'wall'] ?? Infinity;
+      if (pen <= 0 || !Number.isFinite(factor)) return false;
+      const maxLen = pen / factor + 0.02;
+      const far = { x: point.x + dir.x * maxLen, y: point.y + dir.y * maxLen, z: point.z + dir.z * maxLen };
+      // Raio de volta, só contra o mesmo bloco: acha a face de saída
+      const back = this.physics.world.castRay(
+        new RAPIER.Ray(far, { x: -dir.x, y: -dir.y, z: -dir.z }),
+        maxLen,
+        true,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        (c) => c.handle === hit.collider.handle,
+      );
+      if (!back || back.timeOfImpact <= 1e-4) return false; // mais grosso do que a arma atravessa
+      const thick = maxLen - back.timeOfImpact;
+      const used = thick * factor;
+      pen -= used;
+      mult *= Math.max(0, 1 - used / this.state.def.penetration) * 0.8;
+      if (mult < 0.08) return false;
+      const exit = maxLen - back.timeOfImpact + 0.01;
+      from = { x: point.x + dir.x * exit, y: point.y + dir.y * exit, z: point.z + dir.z * exit };
+      travelled += t + exit;
+      left -= t + exit;
+      if (left <= 0) return false;
+    }
+    return false;
   }
 
   /** Faca: gatilho = golpe rápido (repete segurando); ação secundária = golpe forte. */

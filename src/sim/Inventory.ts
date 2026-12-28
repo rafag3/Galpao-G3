@@ -8,11 +8,11 @@ import type { RAPIER } from './PhysicsWorld';
 import type { PlayerState } from './PlayerController';
 import type { Vec3 } from './math';
 import type { WeaponController } from './WeaponController';
-import { KNIFE, type WeaponDef, type WeaponSlot } from './weapons';
+import { GRENADES, type GrenadeType, KNIFE, type WeaponDef, type WeaponSlot } from './weapons';
 
 export type SwitchRequest = WeaponSlot | 'last' | 'next' | 'prev';
 
-export const SLOT_ORDER: readonly WeaponSlot[] = ['primary', 'secondary', 'melee'];
+export const SLOT_ORDER: readonly WeaponSlot[] = ['primary', 'secondary', 'melee', 'grenade'];
 
 export interface InventoryInput {
   fire: boolean;
@@ -22,7 +22,9 @@ export interface InventoryInput {
 }
 
 export class Inventory {
-  readonly slots: Record<WeaponSlot, WeaponController | null> = { primary: null, secondary: null, melee: null };
+  readonly slots: Record<WeaponSlot, WeaponController | null> = { primary: null, secondary: null, melee: null, grenade: null };
+  /** Granadas que carrega, por tipo (o slot 4 mostra uma de cada vez). */
+  readonly grenades: Record<GrenadeType, number> = { he: 0, flash: 0, smoke: 0 };
   active: WeaponSlot = 'melee';
   private previous: WeaponSlot = 'melee';
   private deployLeft = 0;
@@ -58,6 +60,8 @@ export class Inventory {
   }
 
   select(slot: WeaponSlot): boolean {
+    // Granada já na mão: escolher o slot de novo passa para o próximo tipo
+    if (slot === 'grenade' && this.active === 'grenade') return this.cycleGrenade();
     if (!this.slots[slot] || slot === this.active) return false;
     this.weapon.holster();
     this.previous = this.active;
@@ -85,12 +89,65 @@ export class Inventory {
     }
     if (r === 'next' || r === 'prev') {
       const owned = SLOT_ORDER.filter((s) => this.slots[s]);
+      if (owned.length < 2) return;
       const i = owned.indexOf(this.active);
       const j = (i + (r === 'next' ? 1 : owned.length - 1)) % owned.length;
       this.select(owned[j]);
       return;
     }
     this.select(r);
+  }
+
+  /** Total de granadas (todas). */
+  get grenadeCount(): number {
+    return this.grenades.he + this.grenades.flash + this.grenades.smoke;
+  }
+
+  /** Compra/pega uma granada; false se já carrega o máximo daquele tipo. */
+  addGrenade(def: WeaponDef): boolean {
+    const t = def.grenade!;
+    if (this.grenades[t] >= (def.carryMax ?? 1)) return false;
+    this.grenades[t]++;
+    if (!this.slots.grenade) this.slots.grenade = this.make(def);
+    this.syncGrenadeCount();
+    return true;
+  }
+
+  /** Mostra o próximo tipo de granada que ainda tem. */
+  private cycleGrenade(): boolean {
+    const cur = this.slots.grenade?.state.def.grenade;
+    const order = GRENADES.filter((g) => this.grenades[g.grenade!] > 0);
+    if (order.length < 2) return false;
+    const i = order.findIndex((g) => g.grenade === cur);
+    const next = order[(i + 1) % order.length];
+    this.slots.grenade = this.make(next);
+    this.syncGrenadeCount();
+    this.startDeploy();
+    this.events.push({ type: 'weaponSwitch', id: this.owner, weapon: next.id });
+    return true;
+  }
+
+  /** O cartão da arma mostra quantas do tipo atual ainda restam (pente 1 + reserva). */
+  private syncGrenadeCount(): void {
+    const g = this.slots.grenade;
+    if (g) g.state.reserve = Math.max(0, this.grenades[g.state.def.grenade!] - 1);
+  }
+
+  /** Depois do arremesso: a próxima do mesmo tipo, outro tipo ou nenhuma. */
+  private afterThrow(): void {
+    const g = this.slots.grenade!;
+    const t = g.state.def.grenade!;
+    this.grenades[t] = Math.max(0, this.grenades[t] - 1);
+    const next = this.grenades[t] > 0 ? g.state.def : GRENADES.find((x) => this.grenades[x.grenade!] > 0);
+    if (next) {
+      this.slots.grenade = this.make(next);
+      this.syncGrenadeCount();
+      this.startDeploy();
+      return;
+    }
+    this.slots.grenade = null;
+    this.active = 'melee';
+    this.selectBest();
   }
 
   private bestGun(): WeaponSlot {
@@ -102,6 +159,11 @@ export class Inventory {
    * null. `equip` saca a arma nova (compra ou pegar do chão trocando).
    */
   give(def: WeaponDef, opts: { mag?: number; reserve?: number; equip?: boolean } = {}): WeaponController | null {
+    if (def.grenade) {
+      this.addGrenade(def);
+      if (opts.equip) this.select('grenade');
+      return null;
+    }
     const slot = def.slot;
     const old = this.slots[slot];
     if (old && slot === 'melee') return null; // a faca não sai
@@ -120,7 +182,7 @@ export class Inventory {
 
   /** Tira a arma do slot (soltar ou morrer). Não tira a faca. */
   remove(slot: WeaponSlot): WeaponController | null {
-    if (slot === 'melee') return null;
+    if (slot === 'melee' || slot === 'grenade') return null; // granada não se solta: se joga
     const w = this.slots[slot];
     if (!w) return null;
     w.holster();
@@ -136,7 +198,8 @@ export class Inventory {
 
   /** Começo de partida, intervalo ou morte: só faca e a pistola padrão. */
   reset(secondary: WeaponDef | null): void {
-    for (const s of ['primary', 'secondary'] as const) this.slots[s] = null;
+    for (const s of ['primary', 'secondary', 'grenade'] as const) this.slots[s] = null;
+    this.grenades.he = this.grenades.flash = this.grenades.smoke = 0;
     if (secondary) this.slots.secondary = this.make(secondary);
     this.active = secondary ? 'secondary' : 'melee';
     this.previous = 'melee';
@@ -155,6 +218,8 @@ export class Inventory {
       this.select(this.slots.secondary ? 'secondary' : 'melee');
     }
     this.deployLeft = Math.max(0, this.deployLeft - dt);
-    this.weapon.step(input, player, eye, exclude, dt, this.deployLeft > 0);
+    const cur = this.weapon;
+    cur.step(input, player, eye, exclude, dt, this.deployLeft > 0);
+    if (cur.state.def.grenade && cur.state.mag === 0 && this.active === 'grenade') this.afterThrow();
   }
 }

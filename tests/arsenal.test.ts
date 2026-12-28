@@ -10,7 +10,7 @@ import { ECON, GEAR, ROUND, SIM_HZ } from '../src/sim/config';
 import type { SimEvent } from '../src/sim/events';
 import { GameSim, type SimOptions } from '../src/sim/GameSim';
 import { initPhysics } from '../src/sim/PhysicsWorld';
-import { HEAVY_PISTOL, KNIFE, PISTOL, RIFLE_556, RIFLE_762, SHOTGUN, SNIPER } from '../src/sim/weapons';
+import { FLASHBANG, HE_GRENADE, HEAVY_PISTOL, KNIFE, PISTOL, RIFLE_556, RIFLE_762, SHOTGUN, SNIPER } from '../src/sim/weapons';
 
 beforeAll(async () => {
   await initPhysics();
@@ -333,3 +333,81 @@ describe('kit de desarme', () => {
   });
 });
 
+
+describe('granadas', () => {
+  /** Jogador na base do ataque, um CT parado a `dz` m à frente. */
+  function setup(dz = 6) {
+    const sim = new GameSim(galpao, 3, { allies: 0 });
+    run(sim, ROUND.freezeSeconds + 0.1);
+    const ct = sim.bots[0].combatant;
+    for (const b of sim.bots.slice(1)) sim.kill(b.combatant, null);
+    const me = sim.player.state.feet;
+    ct.controller.teleport({ x: me.x, y: me.y, z: me.z + dz }, Math.PI);
+    sim.bots[0].brain.reset(Math.PI);
+    return { sim, ct };
+  }
+
+  it('compra respeita o limite de cada tipo (luz: 2)', () => {
+    const sim = rounds();
+    sim.human.money = 5000;
+    expect(sim.buy(sim.human, HE_GRENADE.id)).toBe('ok');
+    expect(sim.buy(sim.human, HE_GRENADE.id)).toBe('owned');
+    expect(sim.buy(sim.human, FLASHBANG.id)).toBe('ok');
+    expect(sim.buy(sim.human, FLASHBANG.id)).toBe('ok');
+    expect(sim.buy(sim.human, FLASHBANG.id)).toBe('owned');
+    expect(sim.human.inventory.grenadeCount).toBe(3);
+  });
+
+  it('arremesso gasta a granada e a explosiva fere quem está perto', () => {
+    const { sim, ct } = setup(5);
+    sim.human.inventory.addGrenade(HE_GRENADE);
+    run(sim, 1 / SIM_HZ, { switchTo: 'grenade' });
+    run(sim, 0.7);
+    const f = ct.controller.state.feet;
+    const ev = run(sim, 1 / SIM_HZ, { ...aimAt(sim, f.x, 0.2, f.z), fire: true });
+    expect(ev).toContainEqual(expect.objectContaining({ type: 'grenadeThrow', grenade: 'he' }));
+    expect(sim.human.inventory.grenadeCount).toBe(0);
+    const after = run(sim, 2.5);
+    expect(after).toContainEqual(expect.objectContaining({ type: 'grenadeDetonate', grenade: 'he' }));
+    expect(after).toContainEqual(expect.objectContaining({ type: 'hit', victim: ct.id, weapon: HE_GRENADE.id }));
+    expect(ct.health).toBeLessThan(100);
+  });
+
+  it('granada de luz cega quem olha para ela', () => {
+    const { sim, ct } = setup(8);
+    sim.human.health = sim.human.maxHealth = 10000; // o CT atira; o teste é a granada
+    sim.human.inventory.addGrenade(FLASHBANG);
+    run(sim, 1 / SIM_HZ, { switchTo: 'grenade' });
+    run(sim, 0.7);
+    const f = ct.controller.state.feet;
+    run(sim, 1 / SIM_HZ, { ...aimAt(sim, f.x, 0, f.z - 5), fire: true });
+    // O jogador vira de costas para não se cegar
+    const ev = run(sim, 2, { yaw: Math.PI, pitch: 0 });
+    expect(ev).toContainEqual(expect.objectContaining({ type: 'flashed', id: ct.id }));
+    expect(ct.blindUntil).toBeGreaterThan(sim.time);
+    expect(sim.human.blindUntil < sim.time || sim.human.blindTotal < 1.5).toBe(true);
+  });
+
+  it('fumaça tapa a visão entre dois pontos enquanto dura', () => {
+    const sim = rounds();
+    const p = { x: 36, y: 0.05, z: 20 };
+    sim.grenades.smokes.push({ id: 1, position: p, startedAt: sim.time - 2, until: sim.time + 5 });
+    expect(sim.smokeBlocks({ x: 36, y: 1.6, z: 14 }, { x: 36, y: 1.6, z: 26 })).toBe(true);
+    expect(sim.smokeBlocks({ x: 30, y: 1.6, z: 14 }, { x: 30, y: 1.6, z: 26 })).toBe(false);
+    run(sim, 6);
+    expect(sim.smokeBlocks({ x: 36, y: 1.6, z: 14 }, { x: 36, y: 1.6, z: 26 })).toBe(false);
+  });
+});
+
+describe('bots e armas no chão', () => {
+  it('bot sem arma principal desvia para pegar uma por perto', () => {
+    const sim = new GameSim(galpao, 3, { allies: 1 });
+    run(sim, ROUND.freezeSeconds + 0.1);
+    const ally = sim.bots.find((b) => b.combatant.team === sim.human.team)!.combatant;
+    ally.inventory.remove('primary');
+    const f = ally.controller.state.feet;
+    sim.ground.push({ id: 500, def: RIFLE_762, mag: 30, reserve: 90, position: { x: f.x + 3, y: f.y, z: f.z + 3 }, yaw: 0, droppedBy: null, noRegrabUntil: 0 });
+    run(sim, 4);
+    expect(ally.inventory.slots.primary?.state.def.id).toBe(RIFLE_762.id);
+  });
+});

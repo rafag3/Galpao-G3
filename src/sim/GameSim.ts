@@ -21,10 +21,11 @@ import { PlayerController } from './PlayerController';
 import { Rng } from './rng';
 import { RoundSystem } from './RoundSystem';
 import { Inventory } from './Inventory';
+import { Grenades } from './Grenades';
 import { TargetSystem } from './TargetSystem';
 import { sightPoint } from './vision';
 import { type DamageInfo, viewDirection, WeaponController } from './WeaponController';
-import { HEAVY_PISTOL, PISTOL, RIFLE_LIGHT, SMG, teamRifle, type WeaponDef, weaponById } from './weapons';
+import { FLASHBANG, HE_GRENADE, HEAVY_PISTOL, PISTOL, RIFLE_LIGHT, SMG, SMOKE_GRENADE, teamRifle, type WeaponDef, weaponById } from './weapons';
 import { RAPIER } from './PhysicsWorld';
 
 /** Arma largada no chão (morte ou soltou), com a munição que tinha. */
@@ -90,6 +91,7 @@ export class GameSim {
   private startSide: Team;
   /** Armas no chão (render e HUD leem; a sim mantém). */
   readonly ground: GroundWeapon[] = [];
+  readonly grenades: Grenades;
   private nextGroundId = 1;
   /** Modo com rodadas: dinheiro, compra e começar só de pistola. */
   readonly economy: boolean;
@@ -112,6 +114,7 @@ export class GameSim {
     this.physics = new PhysicsWorld(level);
     this.nav = new NavGrid(level);
     this.targets = new TargetSystem(this.physics, level, this.hits, this.events);
+    this.grenades = new Grenades(this.physics, this.events);
 
     const side = opts.side ?? 'attack';
     this.startSide = side;
@@ -184,8 +187,8 @@ export class GameSim {
     this.hits.register(controller.collider, id, (p): HitPart =>
       p.y >= controller.headLineY() ? 'head' : p.y < controller.legLineY() ? 'legs' : 'body',
     );
-    const make = (def: WeaponDef, r?: number) =>
-      new WeaponController(
+    const make = (def: WeaponDef, r?: number) => {
+      const w = new WeaponController(
         def,
         id,
         this.physics,
@@ -195,6 +198,9 @@ export class GameSim {
         new Rng(this.rng.next() * 2 ** 32),
         r,
       );
+      if (def.grenade) w.throwHook = (d, eye, dir) => this.grenades.spawn(id, d, eye, dir);
+      return w;
+    };
     const inventory = new Inventory(id, this.events, make);
     inventory.reset(PISTOL);
     // Treino (sem rodadas): já começa com o fuzil do lado
@@ -215,6 +221,8 @@ export class GameSim {
       helmet: false,
       defuseKit: false,
       money: ECON.start,
+      blindUntil: -99,
+      blindTotal: 0,
       alive: true,
       diedAt: -99,
       respawnAt: { ...spawn },
@@ -282,6 +290,39 @@ export class GameSim {
     const killed = victim.health === 0;
     this.events.push({ type: 'hit', attacker, victim: victim.id, part: hit.part, damage, killed, weapon: info.def.id, armored: covered, back });
     if (killed) this.kill(victim, killer ?? null, info.def);
+  }
+
+  /** Dano da granada explosiva: o colete segura parte; sem fogo amigo (como os tiros). */
+  private grenadeDamage(attacker: EntityId, victim: Combatant, amount: number, def: WeaponDef): void {
+    const killer = this.find(attacker);
+    if (killer && killer.team === victim.team && killer !== victim) return;
+    let damage = amount;
+    const armored = victim.armor > 0;
+    if (armored) {
+      damage = amount * def.armorPen;
+      victim.armor = Math.max(0, Math.round(victim.armor - (amount - damage) * 0.5));
+    }
+    damage = Math.max(1, Math.round(damage));
+    victim.health = Math.max(0, victim.health - damage);
+    const killed = victim.health === 0;
+    this.events.push({ type: 'hit', attacker, victim: victim.id, part: 'body', damage, killed, weapon: def.id, armored });
+    if (killed) this.kill(victim, killer && killer !== victim ? killer : null, def);
+  }
+
+  /** Nada do cenário entre a e b (pessoas não contam). */
+  clearLine(a: Vec3, b: Vec3): boolean {
+    const v = { x: b.x - a.x, y: b.y - a.y, z: b.z - a.z };
+    const d = Math.hypot(v.x, v.y, v.z);
+    if (d < 1e-3) return true;
+    const dir = { x: v.x / d, y: v.y / d, z: v.z / d };
+    return !this.physics.world.castRay(new RAPIER.Ray(a, dir), d - 0.05, true, undefined, undefined, undefined, undefined, (c) =>
+      this.physics.kinds.has(c.handle),
+    );
+  }
+
+  /** Visão entre dois pontos passa por fumaça? (bots, radar e marcas usam) */
+  smokeBlocks(a: Vec3, b: Vec3): boolean {
+    return this.grenades.blocksSight(a, b, this.time);
   }
 
   /** Mata um combatente (tiro, faca ou explosão). A arma principal cai no chão. */
@@ -420,7 +461,10 @@ export class GameSim {
     if (item === 'armorHelmet' && c.armor >= 100 && c.helmet) return 'owned';
     if (item === 'kit' && c.defuseKit) return 'owned';
     const def = weaponById(item);
-    if (def && c.inventory.slots[def.slot]?.state.def.id === def.id) return 'owned';
+    if (def?.grenade) {
+      if (c.inventory.grenades[def.grenade] >= (def.carryMax ?? 1)) return 'owned';
+      if (c.inventory.grenadeCount >= 4) return 'owned'; // no máximo 4 granadas
+    } else if (def && c.inventory.slots[def.slot]?.state.def.id === def.id) return 'owned';
     // Já com colete cheio, o capacete sai pela diferença
     const price = item === 'armorHelmet' && c.armor >= 100 ? GEAR.armorHelmet.price - GEAR.armor.price : info.price;
     if (c.money < price) return 'money';
@@ -430,6 +474,7 @@ export class GameSim {
       c.armor = 100;
       c.helmet = true;
     } else if (item === 'kit') c.defuseKit = true;
+    else if (def?.grenade) c.inventory.addGrenade(def);
     else if (def) {
       const old = c.inventory.give(def, { equip: true });
       if (old) this.dropToGround(c, old, c.controller.state.feet, true);
@@ -457,7 +502,13 @@ export class GameSim {
     }
     if (c.armor < 50 || !c.helmet) this.buy(c, c.money >= GEAR.armorHelmet.price + 300 ? 'armorHelmet' : 'armor');
     if (c.team === 'defense' && r() < 0.6) this.buy(c, 'kit');
+    // Sobrando dinheiro: granada explosiva e às vezes uma de luz (bots não usam fumaça)
+    if (c.money >= HE_GRENADE.price + 200 && r() < 0.55) this.buy(c, HE_GRENADE.id);
+    if (c.money >= FLASHBANG.price + 400 && r() < 0.3) this.buy(c, FLASHBANG.id);
   }
+
+  /** Itens de granada (para o menu de compra). */
+  static readonly grenadeItems = [HE_GRENADE, FLASHBANG, SMOKE_GRENADE];
 
   /** Repete a compra da rodada anterior (o que ainda faltar). */
   rebuy(): BuyResult[] {
@@ -531,6 +582,7 @@ export class GameSim {
     if (this.resetLoadouts) this.lossStreak = { attack: 0, defense: 0 };
     this.resetLoadouts = false;
     this.ground.length = 0;
+    this.grenades.clear();
     this.teams = { attack: emptyMemory(), defense: emptyMemory() };
     if (this.roundPurchase.length) this.lastPurchase = this.roundPurchase;
     this.roundPurchase = [];
@@ -560,7 +612,7 @@ export class GameSim {
   seenByHuman(skip?: ReadonlySet<EntityId>): Set<EntityId> {
     const out = new Set<EntityId>();
     const h = this.human;
-    if (!h.alive) return out;
+    if (!h.alive || h.blindUntil > this.time) return out;
     const eye = h.controller.eyePosition();
     for (const e of this.combatants()) {
       if (!e.alive || e.team === h.team || skip?.has(e.id)) continue;
@@ -571,7 +623,8 @@ export class GameSim {
       let off = Math.atan2(dx, dz) - h.controller.state.yaw;
       off = Math.atan2(Math.sin(off), Math.cos(off));
       if (Math.abs(off) > SPOT.halfFov) continue;
-      if (sightPoint(this.physics, this.hits, h, e)) out.add(e.id);
+      const p = sightPoint(this.physics, this.hits, h, e);
+      if (p && !this.smokeBlocks(eye, p)) out.add(e.id);
     }
     return out;
   }
@@ -611,6 +664,8 @@ export class GameSim {
       this.commander.update(this.bots, this.human, rounds.bomb);
     }
 
+    this.assignPickups();
+
     // Intents: humano vem de fora; bots pensam com o estado do tick anterior
     const intents = new Map<Combatant, MoveIntent>([[this.human, { ...intent }]]);
     this.updateResponders();
@@ -630,6 +685,7 @@ export class GameSim {
           team: this.teams[bot.combatant.team],
           noises: this.noises,
           rng: this.rng,
+          smoke: (a, b) => this.smokeBlocks(a, b),
         }),
       );
     }
@@ -650,6 +706,11 @@ export class GameSim {
     }
     this.updatePickups(intents);
 
+    this.grenades.step(dt, time, {
+      combatants: () => all,
+      damage: (attacker, victim, amount, def) => this.grenadeDamage(attacker, victim, amount, def),
+      clear: (a, b) => this.clearLine(a, b),
+    });
     this.targets.update(time);
     this.physics.step(dt);
 
@@ -669,6 +730,31 @@ export class GameSim {
         this.noises.push({ origin: s.feet, source: c.id, radius: STEPS.hearing });
     }
     this.tickCount++;
+  }
+
+  /**
+   * Bot sem arma principal vai buscar a arma principal caída mais perto (até
+   * `GROUND.botSeek` m, sem inimigo à vista). Pegar é o mesmo de qualquer um:
+   * passar por cima com o slot vazio.
+   */
+  private assignPickups(): void {
+    for (const b of this.bots) {
+      const c = b.combatant;
+      let best: GroundWeapon | null = null;
+      if (c.alive && !c.inventory.slots.primary && !b.brain.canSeeEnemy) {
+        const f = c.controller.state.feet;
+        let bestD = GROUND.botSeek;
+        for (const g of this.ground) {
+          if (g.def.slot !== 'primary' || g.def.kind === 'sniper') continue; // bots não usam a luneta
+          const d = Math.hypot(g.position.x - f.x, g.position.z - f.z);
+          if (d < bestD) {
+            bestD = d;
+            best = g;
+          }
+        }
+      }
+      b.brain.pickup = best ? { x: best.position.x, z: best.position.z } : null;
+    }
   }
 
   /** Escolhe o bot mais próximo do avistamento para ir apoiar. */

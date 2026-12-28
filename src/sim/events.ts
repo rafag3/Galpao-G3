@@ -28,6 +28,11 @@ export type SimEvent =
       back?: boolean;
     }
   | { type: 'weaponSwitch'; id: EntityId; weapon: string }
+  | { type: 'grenadeThrow'; by: EntityId; grenade: 'he' | 'flash' | 'smoke' }
+  | { type: 'grenadeBounce'; position: Vec3 }
+  | { type: 'grenadeDetonate'; grenade: 'he' | 'flash' | 'smoke'; position: Vec3; by: EntityId }
+  /** Cegou com a granada de luz (segundos de cegueira). */
+  | { type: 'flashed'; id: EntityId; seconds: number; by: EntityId }
   | { type: 'weaponDrop'; id: EntityId; weapon: string; ground: number }
   | { type: 'weaponPickup'; id: EntityId; weapon: string; ground: number }
   | { type: 'purchase'; id: EntityId; item: string }

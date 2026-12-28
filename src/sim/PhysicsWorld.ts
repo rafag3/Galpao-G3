@@ -3,7 +3,7 @@
 // autoritativo quando o multiplayer entrar.
 
 import RAPIER from '@dimforge/rapier3d-compat';
-import type { LevelData } from '../level/LevelData';
+import type { BlockKind, LevelData } from '../level/LevelData';
 import { quatFromEuler } from './math';
 
 let rapierReady: Promise<void> | null = null;
@@ -16,6 +16,8 @@ export function initPhysics(): Promise<void> {
 
 export class PhysicsWorld {
   readonly world: RAPIER.World;
+  /** Tipo de bloco de cada collider do cenário (penetração de tiro, sons). */
+  readonly kinds = new Map<number, BlockKind>();
 
   constructor(level: LevelData) {
     // Gravidade é aplicada manualmente no controlador do jogador
@@ -30,7 +32,7 @@ export class PhysicsWorld {
         .setTranslation(...block.position)
         .setRotation(quatFromEuler(rx, ry, rz))
         .setFriction(0);
-      this.world.createCollider(desc);
+      this.kinds.set(this.world.createCollider(desc).handle, block.kind);
     }
   }
 

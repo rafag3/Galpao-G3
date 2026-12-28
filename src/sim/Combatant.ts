@@ -24,6 +24,9 @@ export interface Combatant {
   /** Kit de desarme (defesa): desarma mais rápido. */
   defuseKit: boolean;
   money: number;
+  /** Cego pela granada de luz até este instante (s de partida); `blindTotal` é a duração do último. */
+  blindUntil: number;
+  blindTotal: number;
   maxHealth: number;
   alive: boolean;
   diedAt: number;

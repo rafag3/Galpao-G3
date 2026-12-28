@@ -29,6 +29,7 @@ export class KeyboardMouseInput implements InputSource {
         if (e.code === 'Digit1') this.pressed.switchTo = 'primary';
         if (e.code === 'Digit2') this.pressed.switchTo = 'secondary';
         if (e.code === 'Digit3') this.pressed.switchTo = 'melee';
+        if (e.code === 'Digit4') this.pressed.switchTo = 'grenade';
         if (['Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
       },
       opts,
