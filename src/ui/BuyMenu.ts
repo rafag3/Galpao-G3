@@ -5,7 +5,7 @@
 import type { Team } from '../sim/Combatant';
 import { GEAR } from '../sim/config';
 import type { BuyItem, BuyResult } from '../sim/GameSim';
-import { FLASHBANG, HE_GRENADE, HEAVY_PISTOL, PISTOL, RIFLE_556, RIFLE_762, RIFLE_LIGHT, SHOTGUN, SMG, SMOKE_GRENADE, SNIPER, type WeaponDef } from '../sim/weapons';
+import { FLASHBANG, HE_GRENADE, HEAVY_PISTOL, PISTOL, RIFLE_556, RIFLE_762, RIFLE_BULLPUP, RIFLE_LIGHT, SHOTGUN, SMG, SMG_COMPACT, SMOKE_GRENADE, SNIPER, type WeaponDef } from '../sim/weapons';
 import { WEAPON_ICONS } from './Hud';
 
 interface Entry {
@@ -21,9 +21,9 @@ const w = (d: WeaponDef, note?: string): Entry => ({ item: d.id, name: d.name, p
 
 const GROUPS: { title: string; items: Entry[] }[] = [
   { title: 'Pistolas', items: [w(PISTOL, 'reposição'), w(HEAVY_PISTOL, 'mata com 1 na cabeça')] },
-  { title: 'Curta distância', items: [w(SMG, 'rápida, boa andando'), w(SHOTGUN, 'só de perto')] },
-  { title: 'Fuzis', items: [w(RIFLE_LIGHT, 'barato'), w(RIFLE_762, 'só TR'), w(RIFLE_556, 'só CT')] },
-  { title: 'Precisão', items: [w(SNIPER, 'luneta, 1 tiro no corpo')] },
+  { title: 'Submetralhadoras', items: [w(SMG_COMPACT, 'barata, dispara muito rápido'), w(SMG, 'boa andando, $600 por abate'), w(SHOTGUN, 'escopeta: só de perto')] },
+  { title: 'Fuzis', items: [w(RIFLE_LIGHT, 'barato'), w(RIFLE_762, 'tipo AK, só TR'), w(RIFLE_556, 'só CT'), w(RIFLE_BULLPUP, 'mira de aumento')] },
+  { title: 'Precisão', items: [w(SNIPER, 'ferrolho com luneta, 1 tiro no corpo')] },
   { title: 'Granadas', items: [w(HE_GRENADE, 'dano em área'), w(FLASHBANG, 'cega, até 2'), w(SMOKE_GRENADE, 'tapa a visão')] },
   {
     title: 'Equipamento',

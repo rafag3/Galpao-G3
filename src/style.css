@@ -739,7 +739,7 @@ body.is-touch .hud-money { bottom: auto; top: calc(112px + var(--safe-t)); right
 .hud-prompt.show { display: block; }
 body.is-touch .hud-prompt { top: 52%; }
 
-/* Luneta: tela preta com o círculo e a cruz fina */
+/* Luneta: tela preta, círculo com borda macia, retículo duplex */
 .scope-overlay {
   display: none;
   position: absolute;
@@ -747,10 +747,18 @@ body.is-touch .hud-prompt { top: 52%; }
   pointer-events: none !important;
   z-index: 2;
   background:
-    linear-gradient(#000, #000) center / 100% 1px no-repeat,
-    linear-gradient(#000, #000) center / 1px 100% no-repeat,
-    radial-gradient(circle at center, transparent 0 44vmin, rgba(0, 0, 0, 0.85) 44.3vmin, #000 46vmin);
+    linear-gradient(rgba(0, 0, 0, 0.75), rgba(0, 0, 0, 0.75)) center / 100% 1px no-repeat,
+    linear-gradient(rgba(0, 0, 0, 0.75), rgba(0, 0, 0, 0.75)) center / 1px 100% no-repeat,
+    radial-gradient(circle at center, transparent 0 41vmin, rgba(0, 0, 0, 0.6) 43vmin, #000 46vmin);
 }
+.scope-overlay .sp { position: absolute; display: block; background: #000; }
+.scope-overlay .sp-t, .scope-overlay .sp-b { left: calc(50% - 2.5px); width: 5px; height: 30vmin; }
+.scope-overlay .sp-t { top: calc(50% - 42vmin); }
+.scope-overlay .sp-b { top: calc(50% + 12vmin); }
+.scope-overlay .sp-l, .scope-overlay .sp-r { top: calc(50% - 2.5px); height: 5px; width: 30vmin; }
+.scope-overlay .sp-l { left: calc(50% - 42vmin); }
+.scope-overlay .sp-r { left: calc(50% + 12vmin); }
+.scope-overlay .sp-dot { position: absolute; left: 50%; top: 50%; width: 3px; height: 3px; margin: -1.5px 0 0 -1.5px; border-radius: 50%; background: #ff3b30; }
 .scope-overlay.show { display: block; }
 .crosshair.scoped { visibility: hidden; }
 
@@ -848,3 +856,26 @@ body.is-touch .hud-buy { bottom: auto; top: calc(14px + var(--safe-t)); right: c
 .flash-overlay, .smoke-overlay { position: absolute; inset: 0; pointer-events: none !important; opacity: 0; z-index: 9; }
 .flash-overlay { background: #fff; }
 .smoke-overlay { background: rgb(150, 153, 158); z-index: 8; }
+
+/* Dica de controles no começo das rodadas */
+.hud-tip {
+  position: absolute;
+  left: 50%;
+  bottom: calc(46px + var(--safe-b));
+  transform: translateX(-50%);
+  max-width: min(640px, 90vw);
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: rgba(16, 19, 23, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+  opacity: 0;
+  transition: opacity 0.4s;
+  pointer-events: none !important;
+  z-index: 7;
+}
+.hud-tip.show { opacity: 1; }
+body.is-touch .hud-tip { bottom: auto; top: calc(150px + var(--safe-t)); font-size: 12px; max-width: 46vw; }
+body.menu-open .hud-tip { visibility: hidden; }

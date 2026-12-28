@@ -54,6 +54,8 @@ export class Hud {
   private lastDef: WeaponDef | null = null;
   private readonly prompt: HTMLDivElement;
   private readonly flash: HTMLDivElement;
+  private readonly tip: HTMLDivElement;
+  private tipTimer = 0;
   private readonly smoke: HTMLDivElement;
 
   /** @param onSlot toque num slot da lista de armas (celular) */
@@ -89,8 +91,11 @@ export class Hud {
     });
     this.money = div('hud-money');
     this.scope = div('scope-overlay');
+    // Retículo duplex: hastes grossas vindo da borda e cruz fina no centro
+    this.scope.innerHTML = '<i class="sp sp-t"></i><i class="sp sp-b"></i><i class="sp sp-l"></i><i class="sp sp-r"></i><i class="sp-dot"></i>';
     this.prompt = div('hud-prompt');
     this.flash = div('flash-overlay');
+    this.tip = div('hud-tip');
     this.smoke = div('smoke-overlay');
 
     this.health = div('hud-health');
@@ -107,7 +112,7 @@ export class Hud {
     this.vignette = div('hurt-vignette');
     this.death = div('death-screen');
 
-    parent.append(this.smoke, this.flash, this.scope, this.vignette, this.crosshair, this.hitmarker, this.ammo, this.slots, this.money, this.prompt, this.health, this.death);
+    parent.append(this.smoke, this.flash, this.scope, this.vignette, this.crosshair, this.hitmarker, this.ammo, this.slots, this.money, this.prompt, this.tip, this.health, this.death);
   }
 
   /** Vida, placar pessoal e tela de morte (`respawnIn` < 0 = modo rodadas). */
@@ -159,6 +164,7 @@ export class Hud {
     const gap = Math.min(4 + spreadPx, 60);
     this.crosshair.style.setProperty('--gap', `${gap.toFixed(1)}px`);
 
+    if (this.tipTimer > 0 && (this.tipTimer -= dt) <= 0) this.tip.classList.remove('show');
     if (this.hitTimer > 0) {
       this.hitTimer -= dt;
       if (this.hitTimer <= 0) this.hitmarker.className = 'hitmarker';
@@ -191,6 +197,13 @@ export class Hud {
   setVision(blind: number, smoke: number): void {
     this.flash.style.opacity = blind > 0.01 ? String(Math.min(1, blind).toFixed(3)) : '0';
     this.smoke.style.opacity = smoke > 0.01 ? String((Math.min(1, smoke) * 0.92).toFixed(3)) : '0';
+  }
+
+  /** Dica de controles por alguns segundos (começo das primeiras rodadas). */
+  showTip(text: string, seconds = 7): void {
+    this.tip.textContent = text;
+    this.tip.classList.add('show');
+    this.tipTimer = seconds;
   }
 
   /** Aviso curto no centro, abaixo da mira (ex.: "E: pegar Fuzil 5.56"). */

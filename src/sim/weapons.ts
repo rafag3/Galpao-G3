@@ -165,8 +165,8 @@ export const RIFLE_LIGHT: WeaponDef = {
 export const SMG: WeaponDef = {
   ...RIFLE_762,
   id: 'smg',
-  name: 'Submetralhadora',
-  short: 'SMG',
+  name: 'SMG .45',
+  short: 'SMG .45',
   kind: 'smg',
   price: 1250,
   killReward: 600,
@@ -185,6 +185,46 @@ export const SMG: WeaponDef = {
   // Boa andando, ruim de longe
   spread: { base: 0.006, moving: 0.016, air: 0.07, crouchMultiplier: 0.7, fromRecoil: 0.3 },
   recoil: { pitchPerShot: 0.0075, yawJitter: 0.006, maxPitch: 0.1, recoveryPerSec: 0.7, recoveryDelay: 0.1, climbShots: 5, sway: 0.006 },
+};
+
+/** Submetralhadora compacta 9 mm: barata, cadência altíssima, pouco dano. */
+export const SMG_COMPACT: WeaponDef = {
+  ...SMG,
+  id: 'smgCompact',
+  name: 'SMG Compacta 9mm',
+  short: 'SMG 9',
+  price: 1050,
+  magSize: 30,
+  reserve: 120,
+  fireInterval: 0.07,
+  damage: 23,
+  armorPen: 0.55,
+  penetration: 0.35,
+  falloff: 0.8,
+  reloadTime: 2.0,
+  deployTime: 0.6,
+  speed: 1.06,
+  spread: { base: 0.008, moving: 0.014, air: 0.07, crouchMultiplier: 0.7, fromRecoil: 0.35 },
+  recoil: { pitchPerShot: 0.006, yawJitter: 0.008, maxPitch: 0.09, recoveryPerSec: 0.75, recoveryDelay: 0.1, climbShots: 4, sway: 0.007 },
+};
+
+/** Fuzil bullpup com mira de aumento (2x): caro, preciso de longe. */
+export const RIFLE_BULLPUP: WeaponDef = {
+  ...RIFLE_762,
+  id: 'rifleBullpup',
+  name: 'Fuzil Bullpup',
+  short: 'Bullpup',
+  price: 3300,
+  team: undefined,
+  fireInterval: 0.095,
+  damage: 30,
+  armorPen: 0.8,
+  penetration: 0.9,
+  reloadTime: 2.6,
+  speed: 0.95,
+  spread: { base: 0.0016, moving: 0.034, air: 0.09, crouchMultiplier: 0.6, fromRecoil: 0.22 },
+  recoil: { pitchPerShot: 0.008, yawJitter: 0.003, maxPitch: 0.1, recoveryPerSec: 0.6, recoveryDelay: 0.11, climbShots: 8, sway: 0.004 },
+  scope: { fov: 0.62, unscopedSpread: 0 },
 };
 
 export const SHOTGUN: WeaponDef = {
@@ -348,7 +388,7 @@ export const GRENADES: readonly WeaponDef[] = [HE_GRENADE, FLASHBANG, SMOKE_GREN
 /** Compatibilidade: o fuzil original (hoje o 7.62 do ataque). */
 export const RIFLE = RIFLE_762;
 
-export const WEAPONS: readonly WeaponDef[] = [PISTOL, HEAVY_PISTOL, SMG, SHOTGUN, RIFLE_LIGHT, RIFLE_762, RIFLE_556, SNIPER, KNIFE, HE_GRENADE, FLASHBANG, SMOKE_GRENADE];
+export const WEAPONS: readonly WeaponDef[] = [PISTOL, HEAVY_PISTOL, SMG_COMPACT, SMG, SHOTGUN, RIFLE_BULLPUP, RIFLE_LIGHT, RIFLE_762, RIFLE_556, SNIPER, KNIFE, HE_GRENADE, FLASHBANG, SMOKE_GRENADE];
 
 export const weaponById = (id: string): WeaponDef | undefined => WEAPONS.find((w) => w.id === id);
 

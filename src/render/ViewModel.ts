@@ -13,6 +13,7 @@ import { Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { CreateCylinder } from '@babylonjs/core/Meshes/Builders/cylinderBuilder';
 import { CreatePlane } from '@babylonjs/core/Meshes/Builders/planeBuilder';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
 import { PointLight } from '@babylonjs/core/Lights/pointLight';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture';
@@ -99,7 +100,7 @@ export class ViewModel {
   private swing = 0;
   private swingHeavy = false;
   private swingSide = 1;
-  private mats!: Record<'polymer' | 'metal' | 'rail' | 'wood' | 'steel' | 'tan', StandardMaterial>;
+  private mats!: Record<'polymer' | 'metal' | 'rail' | 'wood' | 'steel' | 'tan' | 'olive' | 'edge', StandardMaterial>;
   private readonly leftHand: TransformNode;
   private readonly flash: Mesh;
   /** Luz do disparo: acende só a arma e as mãos (luz restrita, barata). */
@@ -134,7 +135,15 @@ export class ViewModel {
       wood: this.material('vm-wood', W.wood(), 0.25),
       steel: this.material('vm-steel', W.steel(), 0.7),
       tan: this.material('vm-tan', W.polymerTan(), 0.08),
+      olive: this.material('vm-olive', W.polymerTan(), 0.1),
+      edge: this.material('vm-edge', W.steel(), 1),
     };
+    // Verde-oliva: a mesma textura de polímero tingida (coronha do fuzil de precisão)
+    this.mats.olive.diffuseColor = new Color3(0.62, 0.78, 0.5);
+    // Fio da lâmina: aço polido mais claro, com brilho forte
+    this.mats.edge.specularPower = 120;
+    this.mats.edge.emissiveColor = new Color3(0.18, 0.19, 0.2);
+    this.mats.edge.backFaceCulling = false; // a faixa do fio é aberta
 
     // ---- Fuzil (eixo +Z = cano). Medidas em metros. Peças com quinas
     // arredondadas: o reflexo corre pelas bordas como em peça moldada/usinada.
@@ -269,6 +278,8 @@ export class ViewModel {
     this.guns.set('pistol', this.buildPistol(false));
     this.guns.set('heavyPistol', this.buildPistol(true));
     this.guns.set('smg', this.buildSmg());
+    this.guns.set('smgCompact', this.buildSmgCompact());
+    this.guns.set('rifleBullpup', this.buildBullpup());
     this.guns.set('shotgun', this.buildShotgun());
     this.guns.set('sniper', this.buildSniper());
     this.guns.set('knife', this.buildKnife());
@@ -382,32 +393,53 @@ export class ViewModel {
     };
   }
 
+  /**
+   * Fuzil de precisão de ferrolho: coronha verde com buraco para o polegar,
+   * cano longo e fino com freio de boca, luneta grande com torres e bipé
+   * dobrado sob o guarda-mão.
+   */
   private buildSniper(): GunModel {
     const { node } = this.gunNode('sniper');
-    this.group(node, this.mats.tan, [
-      [0.05, 0.065, 0.3, 0, -0.01, 0.12], // caixa e guarda-mão
-      [0.044, 0.08, 0.26, 0, -0.035, -0.22, 0.08], // coronha
-      [0.048, 0.11, 0.03, 0, -0.05, -0.35], // soleira
+    const o = this.mats.olive;
+    this.group(node, o, [
+      [0.054, 0.06, 0.44, 0, -0.022, 0.16], // guarda-mão longo
+      [0.05, 0.07, 0.12, 0, -0.025, -0.1], // corpo atrás da empunhadura
+      [0.044, 0.026, 0.24, 0, 0.012, -0.27], // apoio da face (topo da coronha)
+      [0.044, 0.03, 0.2, 0, -0.105, -0.3], // base da coronha (embaixo do buraco)
+      [0.046, 0.13, 0.04, 0, -0.045, -0.41], // soleira
+      [0.04, 0.09, 0.03, 0, -0.06, -0.17, 0.35], // ligação do buraco com a empunhadura
+    ]);
+    this.group(node, this.mats.polymer, [
+      [0.05, 0.12, 0.02, 0, -0.05, -0.43], // almofada da soleira
+      [0.038, 0.1, 0.048, 0, -0.085, -0.075, -0.35], // empunhadura
     ]);
     this.group(node, this.mats.metal, [
-      [0.028, 0.07, 0.05, 0, -0.075, 0.07], // carregador
-      [0.012, 0.012, 0.035, 0.034, 0.012, -0.03], // alavanca do ferrolho
-      [0.016, 0.028, 0.012, 0, 0.05, -0.04], // anéis da luneta
-      [0.016, 0.028, 0.012, 0, 0.05, 0.12],
+      [0.03, 0.055, 0.2, 0, 0.012, 0.0], // caixa da culatra
+      [0.028, 0.06, 0.05, 0, -0.07, 0.07], // carregador
+      [0.012, 0.012, 0.045, 0.036, 0.018, -0.045, 0, 0.5], // alavanca do ferrolho
+      [0.016, 0.03, 0.014, 0, 0.045, -0.05], // anéis da luneta
+      [0.016, 0.03, 0.014, 0, 0.045, 0.09],
+      [0.006, 0.006, 0.2, 0.018, -0.06, 0.24, 0.05], // pernas do bipé dobradas
+      [0.006, 0.006, 0.2, -0.018, -0.06, 0.24, 0.05],
     ]);
-    this.group(node, this.mats.polymer, [[0.038, 0.1, 0.048, 0, -0.085, -0.075, -0.35]]);
     this.cylinders(node, this.mats.metal, [
-      [0.022, 0.56, 0, 0, 0.55], // cano pesado
-      [0.032, 0.05, 0, 0, 0.83], // freio de boca
-      [0.044, 0.3, 0, 0.075, 0.04], // luneta
-      [0.054, 0.06, 0, 0.075, 0.2], // objetiva
-      [0.05, 0.05, 0, 0.075, -0.12], // ocular
+      [0.02, 0.6, 0, 0.012, 0.6], // cano
+      [0.032, 0.06, 0, 0.012, 0.92], // freio de boca
+      [0.04, 0.32, 0, 0.078, 0.02], // tubo da luneta
+      [0.058, 0.08, 0, 0.078, 0.22], // objetiva
+      [0.05, 0.05, 0, 0.078, -0.15], // ocular
+      [0.012, 0.014, 0.025, 0.078, 0.06], // torre lateral
     ]);
+    // Torre de elevação: cilindro em pé sobre a luneta
+    const turret = CreateCylinder('t', { diameter: 0.024, height: 0.022, tessellation: 12 }, this.scene);
+    turret.position.set(0, 0.105, 0.02);
+    turret.material = this.mats.metal;
+    this.attach(turret, node);
     return {
       node,
-      muzzle: new Vector3(0, 0, 0.86),
-      base: new Vector3(0.15, -0.14, 0.2),
-      left: new Vector3(-0.005, -0.06, 0.25),
+      muzzle: new Vector3(0, 0.012, 0.96),
+      base: new Vector3(0.14, -0.095, 0.23),
+      left: new Vector3(-0.005, -0.065, 0.28),
       mag: null,
       magPos: MAG_POS.clone(),
       shell: new Vector3(0.035, 0.02, 0.0),
@@ -415,18 +447,98 @@ export class ViewModel {
     };
   }
 
+  /** Submetralhadora compacta: carregador dentro da empunhadura, cano curto e punho dianteiro. */
+  private buildSmgCompact(): GunModel {
+    const { node, grip } = this.gunNode('smgc');
+    this.group(node, this.mats.polymer, [
+      [0.046, 0.06, 0.24, 0, -0.004, 0.04], // caixa
+      [0.03, 0.07, 0.03, 0, -0.06, 0.16, -0.15], // punho dianteiro
+      [0.02, 0.016, 0.16, 0, -0.01, -0.18], // coronha dobrável (haste)
+      [0.04, 0.06, 0.014, 0, -0.02, -0.26], // soleira
+    ]);
+    this.group(node, this.mats.rail, [[0.022, 0.01, 0.2, 0, 0.032, 0.05]]);
+    this.group(grip, this.mats.polymer, [[0.034, 0.1, 0.046, 0, 0, 0]]);
+    this.group(grip, this.mats.metal, [[0.026, 0.07, 0.034, 0, -0.08, 0.004]]); // carregador saindo da empunhadura
+    this.cylinders(node, this.mats.metal, [
+      [0.015, 0.07, 0, 0, 0.2], // cano
+      [0.022, 0.03, 0, 0, 0.24], // ponta roscada
+      [0.026, 0.026, 0, 0.052, 0.03], // mira de ponto vermelho
+    ]);
+    return {
+      node,
+      muzzle: new Vector3(0, 0, 0.26),
+      base: new Vector3(0.13, -0.115, 0.3),
+      left: new Vector3(-0.005, -0.075, 0.16),
+      mag: null,
+      magPos: MAG_POS.clone(),
+      shell: new Vector3(0.025, 0.02, 0.06),
+      flashScale: 0.6,
+    };
+  }
+
+  /** Fuzil bullpup: carregador atrás da empunhadura, corpo liso e luneta de aumento no topo. */
+  private buildBullpup(): GunModel {
+    const { node } = this.gunNode('bullpup');
+    const o = this.mats.olive;
+    this.group(node, o, [
+      [0.056, 0.075, 0.42, 0, -0.02, -0.06], // corpo (engloba a culatra, atrás do gatilho)
+      [0.05, 0.09, 0.04, 0, -0.03, -0.29], // soleira
+      [0.05, 0.03, 0.12, 0, -0.07, 0.03], // guarda-mato largo
+      [0.03, 0.09, 0.035, 0, -0.08, 0.2, -0.2], // punho dianteiro
+    ]);
+    this.group(node, this.mats.polymer, [
+      [0.03, 0.11, 0.045, 0, -0.1, -0.16, 0.12], // carregador atrás da empunhadura
+      [0.038, 0.1, 0.048, 0, -0.085, -0.075, -0.35], // empunhadura
+    ]);
+    this.cylinders(node, this.mats.metal, [
+      [0.02, 0.32, 0, 0.0, 0.32], // cano
+      [0.028, 0.05, 0, 0.0, 0.5], // quebra-chamas
+      [0.034, 0.22, 0, 0.075, -0.03], // luneta de aumento
+      [0.044, 0.05, 0, 0.075, 0.08], // objetiva
+    ]);
+    this.group(node, this.mats.metal, [[0.016, 0.03, 0.12, 0, 0.045, -0.03]]); // base da luneta
+    return {
+      node,
+      muzzle: new Vector3(0, 0, 0.53),
+      base: new Vector3(0.15, -0.13, 0.27),
+      left: new Vector3(-0.005, -0.08, 0.2),
+      mag: null,
+      magPos: MAG_POS.clone(),
+      shell: new Vector3(0.035, 0.0, -0.1),
+      flashScale: 1,
+    };
+  }
+
+  /**
+   * Faca tática: lâmina de ponta recurvada (malha própria, com o fio
+   * afiado e a linha do desbaste), guarda, cabo com sulcos para os dedos e
+   * pomo.
+   */
   private buildKnife(): GunModel {
     const { node, grip } = this.gunNode('knife');
-    // Faca na mão fechada, lâmina para a frente e um pouco para cima
     const k = new TransformNode('vm-knife-blade', this.scene);
     k.parent = grip;
+    k.position.set(0, 0.055, 0);
     k.rotation.x = 0.35;
-    this.group(grip, this.mats.polymer, [[0.026, 0.11, 0.032, 0, -0.005, 0]]); // cabo
-    this.group(k, this.mats.metal, [[0.012, 0.016, 0.07, 0, 0.0, 0.02]]); // guarda
-    this.group(k, this.mats.steel, [
-      [0.006, 0.028, 0.12, 0, 0.004, 0.1], // lâmina
-      [0.005, 0.014, 0.035, 0, -0.002, 0.17, -0.25], // ponta
+    // Cabo em gomos (sulcos dos dedos) e pomo
+    const rings: Part[] = [];
+    for (let i = 0; i < 4; i++) rings.push([0.026, 0.022, 0.032, 0, -0.04 + i * 0.026, 0.002 * (i % 2)]);
+    this.group(grip, this.mats.polymer, rings);
+    this.group(grip, this.mats.rail, [[0.022, 0.11, 0.026, 0, -0.002, 0]]); // núcleo do cabo (textura com fendas)
+    this.cylinders(grip, this.mats.metal, [[0.03, 0.018, 0, -0.06, 0]]);
+    this.group(k, this.mats.metal, [
+      [0.014, 0.012, 0.075, 0, 0, 0.0], // guarda
+      [0.012, 0.03, 0.016, 0, 0.0, 0.028], // ricasso
     ]);
+    const blade = this.bladeMesh(0.15);
+    blade.material = this.mats.steel;
+    blade.position.set(0, 0.0, 0.03);
+    this.attach(blade, k);
+    // Fio polido: tira fina rente à borda de baixo
+    const edge = this.bladeMesh(0.15, true);
+    edge.material = this.mats.edge;
+    edge.position.set(0, 0.0, 0.03);
+    this.attach(edge, k);
     return {
       node,
       muzzle: new Vector3(0, 0, 0.3),
@@ -437,6 +549,54 @@ export class ViewModel {
       shell: null,
       flashScale: 0,
     };
+  }
+
+  /**
+   * Lâmina em malha própria ao longo de +Z: dorso grosso, desbaste afinando
+   * até o fio, barriga que sobe até a ponta e ponta recurvada no dorso.
+   * `edgeOnly`: só a faixa do fio (para o material polido).
+   */
+  private bladeMesh(length: number, edgeOnly = false): Mesh {
+    const N = 16;
+    const pos: number[] = [];
+    const idx: number[] = [];
+    const ring = edgeOnly ? 3 : 5;
+    for (let i = 0; i <= N; i++) {
+      const t = i / N;
+      const z = t * length;
+      // Dorso reto e cai na ponta (recurvo); fio com barriga que sobe
+      const spine = 0.013 - 0.016 * Math.max(0, (t - 0.62) / 0.38) ** 1.6;
+      const edgeY = -0.015 * (1 - t ** 2.6) + 0.0005;
+      const tip = Math.max(0, 1 - t * 1.02);
+      const half = 0.0028 * (0.35 + 0.65 * tip);
+      const grindY = edgeY + (spine - edgeY) * 0.45;
+      const sharp = edgeY + (spine - edgeY) * 0.12;
+      if (edgeOnly) {
+        // faixa: desbaste → fio → desbaste, um pouco para fora da lâmina
+        pos.push(-half * 0.35 - 0.0002, sharp, z, 0, edgeY - 0.0003, z, half * 0.35 + 0.0002, sharp, z);
+      } else {
+        pos.push(-half, spine, z, -half * 0.9, grindY, z, 0, edgeY, z, half * 0.9, grindY, z, half, spine, z);
+      }
+    }
+    for (let i = 0; i < N; i++)
+      for (let j = 0; j < ring - (edgeOnly ? 1 : 0); j++) {
+        const a = i * ring + j;
+        const b = i * ring + ((j + 1) % ring);
+        const c = (i + 1) * ring + j;
+        const d = (i + 1) * ring + ((j + 1) % ring);
+        idx.push(a, c, b, b, c, d);
+      }
+    const m = new Mesh(edgeOnly ? 'vm-blade-edge' : 'vm-blade', this.scene);
+    const vd = new VertexData();
+    vd.positions = pos;
+    vd.indices = idx;
+    const normals: number[] = [];
+    VertexData.ComputeNormals(pos, idx, normals);
+    vd.normals = normals;
+    // UV simples ao longo do comprimento (textura de aço escovado)
+    vd.uvs = Array.from({ length: pos.length / 3 }, (_, v) => [pos[v * 3 + 2] * 6, pos[v * 3 + 1] * 20]).flat();
+    vd.applyToMesh(m);
+    return m;
   }
 
   /** Granada na mão direita: corpo, alavanca e o pino (cores por tipo). */

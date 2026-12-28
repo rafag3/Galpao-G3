@@ -120,6 +120,7 @@ export class Game {
     const overlay = new StartOverlay(this.uiRoot, {
       isTouch: touch,
       onStart: () => {
+        this.showControlsTip();
         this.sound.unlock();
         this.input.clearLatched();
         this.running = true;
@@ -239,6 +240,15 @@ export class Game {
         }
       } else if (e.code === 'Escape' && this.buyMenu!.open) this.buyMenu!.close();
     });
+  }
+
+  /** Lembrete de como trocar, comprar e pegar arma (início das primeiras rodadas). */
+  private showControlsTip(): void {
+    this.hud?.showTip(
+      touch()
+        ? 'Toque numa arma da lista (no alto) para trocar · Comprar fica na base no começo da rodada · Pegar aparece perto de uma arma no chão'
+        : 'Armas: 1 principal · 2 pistola · 3 faca · 4 granada · Q anterior · roda do mouse · B compra · E pega do chão · G solta',
+    );
   }
 
   /** Itens que o jogador já tem (botões da compra ficam marcados). */
@@ -494,8 +504,10 @@ export class Game {
       case 'halftime':
         this.roundHud?.showHalftime(this.sim.human.team);
         break;
-      case 'reloadEnd':
       case 'roundStart':
+        if (e.round <= 3) this.showControlsTip();
+        break;
+      case 'reloadEnd':
       case 'freezeEnd':
       case 'bombPickup':
       case 'bombDropped':
